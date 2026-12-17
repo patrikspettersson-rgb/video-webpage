@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-17 18:44 CET
+- **Senast uppdaterad:** 2026-12-17 23:28 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `fee2ec4` — Fas 0: Lägg till SPEC.md och fristående AR/2D-prototyp (ar-test) *(+4 lokala ändringar ej committade)*
+- **Senaste commit:** `8088a55` — ORDER #001: Ny spelmekanik i Fas 1 (Glöggpilar & Rimfrost-slalom)
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 0 (Greybox-prototyp i `ar-test/`):** Pushad till `main` (`fee2ec4`) och live på GitHub Pages — väntar på vardagsrumstest på mobil (Go/No-Go inför Fas 1 Trim-loop).
+- **Aktuell fas (SPEC.md):** **Fas 1 (Ny spelmekanik i Greybox — Glöggpilar, Rimfroststråle, Värmehinder & Swish-portal):** Implementerad i `ar-test/`, lokalt verifierad i 2D-soffläge och redo för mobiltest på GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #000 (Infrastruktur: Drive-brygga)
+- **Senaste hanterade order:** ORDER #001 (Fas 1: Glöggpilar & Rimfrost-slalom)
 
 ## Fas-checklista (enligt SPEC.md)
 
@@ -26,12 +26,12 @@
 
 ```json
 {
-  "totalPhases": 2,
-  "herdRadius": 42,
-  "panicSpeed": 115,
-  "maxSpeed": 48,
-  "trapRadius": 22,
-  "pullStrength": 26
+  "totalStages": 3,
+  "dartSpeed": 4,
+  "calmPerHit": 32,
+  "frostDuration": 14,
+  "towElasticity": 22,
+  "obstacleCount": 5
 }
 ```
 
