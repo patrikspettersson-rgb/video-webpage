@@ -1,0 +1,22 @@
+SWISH_JULKORT_ORDER
+Ägare: Gemini & Patrik (skriver beställningar). Antigravity läser enbart.
+Arbetsregel för låg token-förbrukning
+Läs bara den översta ordern med Status: NY (ignorera redan hanterade order).
+Gör inga omskrivningar utanför angivet scope och generera inga långa genomgångar.
+Efter utfört jobb: pusha till main och uppdatera SWISH_JULKORT_STATUS med ny commit-hash och Senaste hanterade order.
+ORDER #000
+Status: NY
+Fas: Infrastruktur (Drive-brygga)
+Uppdrag: Koppla repot video-webpage till denna Drive-mapp (Julkort_Swish) med samma mönster som lelle_julkort:
+Lägg .tmp-drive/ i .gitignore (för framtida media från Assets/ och Mottagare/).
+Skapa PROJECT_STATUS.md och scripts/sync-status-to-drive.mjs som speglar aktuell status (datum/tid, git-commit, live-URL, fas-checklista, default-config från ar-test/game.js och senaste hanterade ORDER-ID) till Google-dokumentet SWISH_JULKORT_STATUS.
+Lägg till ett litet lässkript (scripts/read-order-from-drive.mjs) som skriver ut aktuell SWISH_JULKORT_ORDER i terminalen så agenten slipper onödiga verktygsanrop.
+Kör en första synk och markera ORDER #000 som hanterad i SWISH_JULKORT_STATUS.
+Klart när: Commit + push till main, samt SWISH_JULKORT_STATUS uppdaterad i Drive.
+Mall för nästa order (kopiera upp överst vid ny beställning)
+ORDER #001
+Status: UTKAST
+Fas: Fas 1 (Trimma spelkänsla)
+Uppdrag: Uppdatera defaultvärden i ar-test/game.js enligt JSON nedan och synka SPEC.md.
+Data: {"totalPhases": 2, "herdRadius": 40, "panicSpeed": 60, "maxSpeed": 34, "trapRadius": 26, "pullStrength": 28}
+Klart när: Pushad till main, 0 konsolfel lokalt och SWISH_JULKORT_STATUS uppdaterad.
