@@ -1,0 +1,8 @@
+# Tillfälliga filer synkade från Google Drive (Assets/, Mottagare/, order-cache)
+.tmp-drive/
+
+# OS & lokala verktygsfiler
+.DS_Store
+Thumbs.db
+*.log
+node_modules/

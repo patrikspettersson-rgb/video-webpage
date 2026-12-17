@@ -79,7 +79,7 @@ Spelet ska kräva **taktisk finess** som gör det roligt solo och naturligt skal
 ## Status & Beslutslogg
 
 ### Aktuell fas
-* **Fas 0 (Greybox-prototyp i `ar-test/`):** Klar & lokalt verifierad — redo för `git push` och mobiltest i vardagsrummet (Go/No-Go inför Fas 1 Trim-loop).
+* **Fas 0 (Greybox-prototyp i `ar-test/`):** Pushad till `main` (`fee2ec4`) och live på GitHub Pages — väntar på vardagsrumstest på mobil (Go/No-Go inför Fas 1 Trim-loop).
 
 ### Default-parametrar (`ar-test/game.js` — v0.1)
 ```json
@@ -97,8 +97,11 @@ Spelet ska kräva **taktisk finess** som gör det roligt solo och naturligt skal
 * **2026-12-17 — Projektstart & Repo-inspektion:**
   * Verifierade befintliga filer i repot (`index.html`, `julvideo.mp4`, `README.md`) samt GitHub Pages-setup (`https://patrikspettersson-rgb.github.io/video-webpage/`, branch `main`, path `/`, HTTPS aktiverat).
   * Skapade `SPEC.md` som Single Source of Truth utan att röra befintliga rotfiler.
-* **2026-12-17 — Fas 0 klar & lokalt verifierad (`ar-test/`):**
+* **2026-12-17 — Fas 0 klar, verifierad & pushad (`fee2ec4`):**
   * Implementerade `ar-test/index.html`, `ar-test/audio.js` (`SoundEngine`), `ar-test/sensors.js` (`SensorController`), `ar-test/game.js` (`SpiritGame`) och `ar-test/main.js` (60 FPS Canvas + HUD + Trim-panel).
   * Verifierade hela 2D-soffläget i mobilvy (`390×844`): startskärm → svep 360° → barriärblockering vid `±14°` → 2 ljusbarriärer + FIFO-flytt av äldsta → recenter (`🎯 Fälla här`) → Trim-panel (6 sliders, live sensor-debug, `📋 Kopiera config` + fallback-textarea) → vallning/panik → dragkamp med protonstråle → vinstskärm med statistik.
   * Åtgärdade inline SVG-favicon (tog bort `favicon.ico`-404) och finjusterade topp-HUD-bredd så `⚙️`-knappen får 10 px högermarginal på `390px` bredd. Slutkontroll: **0 konsolfel**, **0 misslyckade ES-moduler**, **0 404:or**.
-  * **Nästa steg:** `git push` till `main` och mobiltest på `https://patrikspettersson-rgb.github.io/video-webpage/ar-test/` inför Fas 1 (inläsning av trimmade värden).
+  * Pushade Fas 0 till `main` (`fee2ec4`) för mobiltest på `https://patrikspettersson-rgb.github.io/video-webpage/ar-test/`.
+* **2026-12-17 — ORDER #000: Google Drive-statusbrygga (`Julkort_Swish`):**
+  * Kopplade repot mot Drive-mappen `Julkort_Swish` (`1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`), lade `.tmp-drive/` i `.gitignore` för framtida media från `Assets/` och `Mottagare/`.
+  * Skapade `PROJECT_STATUS.md`, `scripts/sync-status-to-drive.mjs` (speglar status + live `DEFAULT_CONFIG` in-place till `SWISH_JULKORT_STATUS`) och `scripts/read-order-from-drive.mjs` (läser översta aktiva `Status: NY`-order ur `SWISH_JULKORT_ORDER`).
