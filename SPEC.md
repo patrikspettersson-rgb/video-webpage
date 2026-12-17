@@ -26,19 +26,23 @@ Personliga, mobilanpassade digitala julkort som skickas som länkar via vanligt 
 
 ---
 
-## 3. Speldesign: "Ringa in Swish-anden" (Kärnloop & Finess)
-Spelet ska kräva **taktisk finess** som gör det roligt solo och naturligt skalbart till **multiplayer** runt julbordet.
+## 3. Speldesign: "Fånga Swish-anden" (Glöggpilar & Rimfrost-slalom)
+Spelet bygger på en direkt, iterativ slalom- och fångstloop som är rolig solo i både AR och 2D-soffläge, och som skalar naturligt till **multiplayer** runt julbordet.
 
 * **Spelplan:** En 360°-sfär runt spelaren (`yaw`: `0°–360°`, `pitch`: `-35°` till `+35°`).
   * I **AR-läge** styr mobilens gyroskop kameravyn över live-kamerabilden.
   * I **2D-soffläge** (fallback om kamera nekas eller om man sitter i soffan) styr spelaren exakt samma 360°-sfär genom att svepa med tummen mot en mörk vinterhimmel med stjärnor och horisontlinje.
-* **Fällan:** En fast "Swish-fälla" placerad vid `yaw = 0°` (rakt fram där spelet startar, med en `🎯 Fälla här`-knapp för att nollställa/recenter).
-* **Kärnmekanik (3 regler):**
-  1. **Smyga/Valla vs. Panik:** Siktar spelaren lugnt *bredvid* anden (`herdRadius`, ca 40°) glider anden förutsägbart bort från siktet så man kan fösa den. Sveper spelaren för snabbt rakt på anden (`panicRadius` + hög `angularSpeed`) blir den skrämd och pilar iväg i panik.
-  2. **Ljusbarriärer (Tratt-taktik):** Spelaren kan placera ut max **2 flyttbara ljusbarriärer** (julgransslingor i luften) vid nuvarande `yaw`. Läggs en 3:e flyttas den äldsta. De får inte blockera själva fällöppningen direkt (`±14°`). Anden studsar fysiskt mot barriärerna – spelaren bygger en tratt och flankar in anden mot fällan.
-  3. **Protonstrålen (Action & dragkamp):** När anden är inne i fällzonen tänds knappen **"Håll inne Protonstråle"**. Spelaren håller inne tummen och följer fysiskt med mobilen medan anden rycker åt olika håll tills progressringen når 100 %.
-* **Tidsbuffert (~2–3 min):** Spelet körs i **2 faser** som standard – efter första 100 % sliter sig anden loss i ett sista utbrott och måste vallas in en gång till (lite snabbare).
-* **Skalbarhet mot framtida Multiplayer:** Fysik och spelstatus (`game.js`) hålls strikt separerade från sensorer (`sensors.js`) och rendering (`main.js`) så att motorn senare kan köras via WebSockets (gemensam 2-sekunderskalibrering: *"Peka mot julgranen"* → delad nollvinkel där spelare flankar och håller strålar ihop).
+* **Swish-portalen:** Placerad vid `yaw = 0°` (rakt fram där spelet startar, med knappen `🌀 Portal här` för recenter). Portalen har **3 etapper** (`1/3 → 2/3 → 3/3`, siktat mot ~2–3 min totalt).
+* **Kärnmekanik:**
+  1. **Stökighetsmätare (0–100 %) & Glöggpilar (Vänster knapp):** Swish-anden startar hyperaktiv på 100 % (röd/guld glöd). Spelaren skjuter glöggpilar framåt mot siktet med kort flygtid (`~0,25 s`, liten cooldown) så man får sikta lite framför anden. Träff ger kryddpuff, ljud och sänker stökigheten (`~32 %`), vilket gör anden synligt segare/vingligare. Stökigheten återhämtar sig mycket långsamt om anden lämnas ifred.
+  2. **Rimfroststråle & Elastiskt koppel (Höger knapp):** Tänds när stökigheten är under `30 %` (isblå glöd). Låser fast en rimfrostbubbla och ett elastiskt koppel mot siktet. Rycker man mobilen för snabbt blir linan röd/spänd och kan släppa. Frostbubblan tinar långsamt (synlig cirkelmätare runt anden); släpper strålen stannar anden i närheten så framsteg behålls.
+     * **Enhands-UX:** I **AR-läge** håller man inne Rimfroststråle-knappen medan man vrider/lutar mobilen. I **2D-soffläge** fungerar knappen som en enkel **Lås/Släpp-toggle** (tryck för att fästa, svep slalom med tummen, tryck igen för att släppa).
+  3. **Värmehinder:** Glödande röda/orange hinder (kamin-gnistor/glöggmoln) placerade i olika `yaw` och `pitch` mellan anden och portalen. Drar man anden genom ett värmehinder smälter rimfrosten med fräsande ljud, strålen bryts och anden hoppar undan en kort bit.
+  4. **3 Etapper:** Etapp 1 har stilla hinder och lugnare ande; Etapp 2 har rörliga/guppande hinder; Etapp 3 har piggare ande, tajtare glipa och snabbare tining.
+* **Skalbarhet mot framtida Multiplayer:** Fysik och spelstatus (`game.js`) hålls strikt separerade från sensorer (`sensors.js`) och rendering (`main.js`) för WebSocket-multiplayer (gemensam 2-sekunderskalibrering: *"Peka mot julgranen"*). I multiplayer skalar loopen direkt till samarbete:
+  * **Rolldelning under bogsering:** En spelare bogserar anden med Rimfroststråle medan en annan skjuter Glöggpilar för att hålla stökigheten nere och förlänga frosttiden.
+  * **Kyla ner hinder åt varandra:** Spelare kan tillfälligt frysa bort värmehinder framför bogseraren så att vägen mot portalen öppnas.
+  * **Stafett-överlämning:** När en spelares koppel börjar bli rödspänt kan nästa spelare ta över rimfrostkopplet i farten och dra anden sista biten in i Swish-portalen.
 
 ---
 
@@ -79,17 +83,17 @@ Spelet ska kräva **taktisk finess** som gör det roligt solo och naturligt skal
 ## Status & Beslutslogg
 
 ### Aktuell fas
-* **Fas 0 (Greybox-prototyp i `ar-test/`):** Pushad till `main` (`fee2ec4`) och live på GitHub Pages — väntar på vardagsrumstest på mobil (Go/No-Go inför Fas 1 Trim-loop).
+* **Fas 1 (Ny spelmekanik i Greybox — Glöggpilar, Rimfroststråle, Värmehinder & Swish-portal):** Implementerad i `ar-test/`, lokalt verifierad i 2D-soffläge och redo för mobiltest på GitHub Pages.
 
-### Default-parametrar (`ar-test/game.js` — v0.1)
+### Default-parametrar (`ar-test/game.js` — v1.0)
 ```json
 {
-  "totalPhases": 2,
-  "herdRadius": 42,
-  "panicSpeed": 115,
-  "maxSpeed": 48,
-  "trapRadius": 22,
-  "pullStrength": 26
+  "totalStages": 3,
+  "dartSpeed": 4,
+  "calmPerHit": 32,
+  "frostDuration": 14,
+  "towElasticity": 22,
+  "obstacleCount": 5
 }
 ```
 
@@ -105,3 +109,7 @@ Spelet ska kräva **taktisk finess** som gör det roligt solo och naturligt skal
 * **2026-12-17 — ORDER #000: Google Drive-statusbrygga (`Julkort_Swish`):**
   * Kopplade repot mot Drive-mappen `Julkort_Swish` (`1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`), lade `.tmp-drive/` i `.gitignore` för framtida media från `Assets/` och `Mottagare/`.
   * Skapade `PROJECT_STATUS.md`, `scripts/sync-status-to-drive.mjs` (speglar status + live `DEFAULT_CONFIG` in-place till `SWISH_JULKORT_STATUS`) och `scripts/read-order-from-drive.mjs` (läser översta aktiva `Status: NY`-order ur `SWISH_JULKORT_ORDER`).
+* **2026-12-17 — ORDER #001: Ny spelmekanik i Fas 1 (Glöggpilar & Rimfrost-slalom):**
+  * Bytte ut ljusbarriärer, panik-skrämsel och fällzonen i `ar-test/game.js` mot stökighetsmätare (0–100 %), **Glöggpilar** (`~0,25 s` flygtid, kryddpuff, sänker stökighet ~32 %), **Rimfroststråle** (tänds `< 30 %`, elastiskt koppel, cirkelmätare för tining, Lås/Släpp-toggle i 2D, håll-inne i AR), **Värmehinder** (smälter rimfrosten med fräsande ljud) samt **3-etappers Swish-portal** (`1/3 → 2/3 → 3/3`).
+  * Uppdaterade `ar-test/audio.js` med Web Audio-syntes för glöggpil (avfyrning + träff), rimfroststråle (isigt surr), smältande värmehinder (fräsande ljud) och portal-mål (1/3, 2/3, 3/3).
+  * Uppdaterade `ar-test/main.js` och `ar-test/index.html` med nya 360°-effekter, miniradar (portal + ande + hinder), vinststatistik (tid, pilträffar, smälta försök, läge) och Trim-panel (`totalStages`, `dartSpeed`, `calmPerHit`, `frostDuration`, `towElasticity`, `obstacleCount`).

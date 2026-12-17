@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#071124">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23071124'/><circle cx='32' cy='36' r='16' fill='%2334d399'/><path d='M16 26 Q32 4 48 26 Z' fill='%23dc2626'/><circle cx='46' cy='14' r='4' fill='%23f8fafc'/></svg>">
-  <title>Swish-anden — Fas 0 (AR/2D Prototyp)</title>
+  <title>Swish-anden — Fas 1 (Glöggpilar &amp; Rimfrost-slalom)</title>
   <style>
     :root {
       --bg-deep: #060d1f;
@@ -208,8 +208,8 @@
       color: #fef08a;
     }
 
-    /* Capture progress bar */
-    #capture-bar-wrap {
+    /* Frost bubble progress bar */
+    #frost-bar-wrap {
       align-self: center;
       width: min(76vw, 310px);
       opacity: 0;
@@ -217,35 +217,35 @@
       transition: opacity 0.2s ease, transform 0.2s ease;
     }
 
-    #capture-bar-wrap.visible {
+    #frost-bar-wrap.visible {
       opacity: 1;
       transform: translateY(0);
     }
 
-    .capture-label-row {
+    .frost-label-row {
       display: flex;
       justify-content: space-between;
       font-size: 12px;
       font-weight: 700;
       margin-bottom: 4px;
-      color: #a7f3d0;
+      color: #bae6fd;
       text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
     }
 
-    .capture-track {
+    .frost-track {
       width: 100%;
       height: 10px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(52, 211, 153, 0.5);
+      border: 1px solid rgba(56, 189, 248, 0.55);
       overflow: hidden;
     }
 
-    #capture-fill {
+    #frost-fill {
       width: 0%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #10b981, #34d399, #fde047);
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #e0f2fe);
       transition: width 0.05s linear;
     }
 
@@ -296,50 +296,54 @@
       color: var(--text-dim);
     }
 
-    #btn-barrier {
-      border-color: rgba(251, 191, 36, 0.55);
-      background: linear-gradient(180deg, rgba(120, 74, 12, 0.65), rgba(30, 24, 14, 0.8));
+    #btn-dart {
+      border-color: rgba(251, 146, 60, 0.65);
+      background: linear-gradient(180deg, rgba(154, 52, 18, 0.72), rgba(45, 16, 14, 0.85));
     }
 
-    #btn-barrier:active {
-      transform: scale(0.95);
+    #btn-dart:active {
+      transform: scale(0.94);
     }
 
-    #btn-barrier.blocked {
-      opacity: 0.52;
-      border-color: rgba(251, 113, 133, 0.5);
+    #btn-dart.cooldown {
+      opacity: 0.6;
     }
 
-    #btn-beam {
+    #btn-frost {
       border-color: rgba(148, 163, 184, 0.35);
       background: rgba(15, 23, 42, 0.68);
       color: #94a3b8;
       touch-action: none;
     }
 
-    #btn-beam.ready {
-      border-color: #34d399;
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.85), rgba(6, 95, 70, 0.92));
+    #btn-frost.ready {
+      border-color: #38bdf8;
+      background: linear-gradient(180deg, rgba(14, 165, 233, 0.85), rgba(7, 89, 133, 0.92));
       color: #ffffff;
-      box-shadow: 0 0 24px rgba(52, 211, 153, 0.55);
-      animation: beamPulse 1.1s infinite ease-in-out;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.58);
+      animation: frostPulse 1.1s infinite ease-in-out;
     }
 
-    #btn-beam.ready small {
-      color: #d1fae5;
+    #btn-frost.ready small {
+      color: #e0f2fe;
     }
 
-    #btn-beam.firing {
-      transform: scale(0.96);
-      border-color: #fde047;
-      background: linear-gradient(180deg, rgba(5, 150, 105, 0.95), rgba(4, 120, 87, 0.98));
-      box-shadow: 0 0 32px rgba(253, 224, 71, 0.7);
+    #btn-frost.firing {
+      transform: scale(0.97);
+      border-color: #bae6fd;
+      background: linear-gradient(180deg, rgba(2, 132, 199, 0.96), rgba(12, 74, 110, 0.98));
+      color: #ffffff;
+      box-shadow: 0 0 32px rgba(125, 211, 252, 0.78);
       animation: none;
     }
 
-    @keyframes beamPulse {
-      0%, 100% { box-shadow: 0 0 18px rgba(52, 211, 153, 0.45); }
-      50% { box-shadow: 0 0 32px rgba(52, 211, 153, 0.88); }
+    #btn-frost.firing small {
+      color: #bae6fd;
+    }
+
+    @keyframes frostPulse {
+      0%, 100% { box-shadow: 0 0 18px rgba(56, 189, 248, 0.45); }
+      50% { box-shadow: 0 0 32px rgba(56, 189, 248, 0.9); }
     }
 
     /* ==================== OVERLAYS (START / VICTORY) ==================== */
@@ -668,25 +672,25 @@
         <div class="hud-bar">
           <div class="hud-group">
             <div class="pill pill-timer" id="hud-timer">00:00</div>
-            <div class="pill pill-phase" id="hud-phase">Fas 1/2</div>
+            <div class="pill pill-phase" id="hud-stage">Etapp 1/3</div>
           </div>
           <div class="hud-group">
-            <button type="button" class="pill pill-btn" id="btn-recenter" title="Nollställ fällan rakt fram">🎯 Fälla här</button>
+            <button type="button" class="pill pill-btn" id="btn-recenter" title="Nollställ Swish-portalen rakt fram">🌀 Portal här</button>
             <button type="button" class="pill pill-btn pill-mode" id="btn-mode" title="Växla mellan AR och 2D-soffläge">2D</button>
             <button type="button" class="pill pill-btn" id="btn-mute" title="Ljud på/av" aria-label="Ljud på/av">🔊</button>
             <button type="button" class="pill pill-btn" id="btn-trim" title="Öppna Trim-panel" aria-label="Öppna Trim-panel">⚙️</button>
           </div>
         </div>
 
-        <div id="status-banner">Smyg bredvid anden för att valla den mot Swish-fällan!</div>
+        <div id="status-banner">Skjut glöggpilar framför anden för att lugna stökigheten under 30 %!</div>
 
-        <div id="capture-bar-wrap">
-          <div class="capture-label-row">
-            <span>⚡ Protonstråle</span>
-            <span id="capture-pct">0%</span>
+        <div id="frost-bar-wrap">
+          <div class="frost-label-row">
+            <span>❄️ Rimfrostbubbla</span>
+            <span id="frost-pct">100%</span>
           </div>
-          <div class="capture-track">
-            <div id="capture-fill"></div>
+          <div class="frost-track">
+            <div id="frost-fill"></div>
           </div>
         </div>
       </div>
@@ -694,13 +698,13 @@
       <!-- Lower-third one-handed thumb zone -->
       <div class="hud-bottom">
         <div class="control-row">
-          <button type="button" class="action-btn" id="btn-barrier">
-            <span id="btn-barrier-label">✨ Ljusbarriär (0/2)</span>
-            <small id="btn-barrier-sub">Bygg tratt i luften</small>
+          <button type="button" class="action-btn" id="btn-dart">
+            <span id="btn-dart-label">🍷 Glöggpil</span>
+            <small id="btn-dart-sub">Skjut framför anden</small>
           </button>
-          <button type="button" class="action-btn" id="btn-beam">
-            <span id="btn-beam-label">⚡ Håll inne Protonstråle</span>
-            <small id="btn-beam-sub">Valla in i fällzonen först</small>
+          <button type="button" class="action-btn" id="btn-frost">
+            <span id="btn-frost-label">❄️ Rimfroststråle</span>
+            <small id="btn-frost-sub">Sänk stökighet &lt; 30%</small>
           </button>
         </div>
       </div>
@@ -709,16 +713,16 @@
     <!-- Start Screen -->
     <section id="start-screen" class="overlay">
       <div class="card">
-        <div class="badge">Fas 0 · Greybox Go/No-Go</div>
-        <h1>🎅 Ringa in Swish-anden</h1>
+        <div class="badge">Fas 1 · Glöggpilar &amp; Rimfrost-slalom</div>
+        <h1>🎅 Fånga Swish-anden</h1>
         <p class="lead">
-          Swish-anden har smitit ut i rummet! Valla tillbaka den in i fällan rakt framför dig och fånga den med protonstrålen.
+          Swish-anden är hyperaktiv! Lugna den med glöggpilar, lås den med rimfrost och kör slalom förbi värmehindren in i Swish-portalen.
         </p>
 
         <ul class="rules-list">
-          <li><span class="ico">🎯</span><span><strong>Smyg &amp; valla:</strong> Sikta lugnt bredvid anden så glider den bort från siktet. Sveper du för snabbt blir den skrämd!</span></li>
-          <li><span class="ico">✨</span><span><strong>Ljusbarriärer:</strong> Lägg ut max 2 ljusslingor (ej rakt i fällöppningen ±14°) för att bygga en tratt.</span></li>
-          <li><span class="ico">⚡</span><span><strong>Dragkamp:</strong> När anden är i fällan — håll inne Protonstrålen och följ dess ryck till 100 %!</span></li>
+          <li><span class="ico">🍷</span><span><strong>Glöggpilar:</strong> Sikta lite framför anden och skjut! Träff sänker stökigheten tills Rimfroststrålen tänds (&lt; 30 %).</span></li>
+          <li><span class="ico">❄️</span><span><strong>Rimfroststråle:</strong> Lås frostbubblan och bogsera mjukt (tryck Lås/Släpp i 2D, håll inne i AR). Ryck inte för snabbt!</span></li>
+          <li><span class="ico">🔥</span><span><strong>Värmehinder &amp; Portal:</strong> Undvik glödande moln (de smälter frosten!) och dra anden in i Swish-portalen 3 etapper.</span></li>
         </ul>
 
         <div class="btn-stack">
@@ -737,7 +741,7 @@
         <div class="badge">Uppdrag slutfört</div>
         <h1>🎉 Fångad!</h1>
         <p class="lead">
-          Swish-anden är säkrad i fällan! God Jul — håll utkik i Swish-appen!
+          Swish-portalen är fulladdad (3/3)! God Jul — håll utkik i Swish-appen!
         </p>
 
         <div class="stats-grid">
@@ -746,12 +750,12 @@
             <div class="stat-lbl">Tid</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val" id="stat-barriers">0</div>
-            <div class="stat-lbl">Lagda barriärer</div>
+            <div class="stat-val" id="stat-hits">0</div>
+            <div class="stat-lbl">Pilträffar</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val" id="stat-panics">0</div>
-            <div class="stat-lbl">Panikutbrott</div>
+            <div class="stat-val" id="stat-melts">0</div>
+            <div class="stat-lbl">Smälta försök</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="stat-mode">2D</div>
@@ -775,50 +779,50 @@
       <div class="trim-body">
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-totalPhases">Antal faser (<code>totalPhases</code>)</label>
-            <span class="slider-val" id="val-totalPhases">2</span>
+            <label for="slider-totalStages">Antal etapper (<code>totalStages</code>)</label>
+            <span class="slider-val" id="val-totalStages">3</span>
           </div>
-          <input id="slider-totalPhases" type="range" min="1" max="4" step="1" value="2">
+          <input id="slider-totalStages" type="range" min="1" max="5" step="1" value="3">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-herdRadius">Vallningsradie (<code>herdRadius</code>)</label>
-            <span class="slider-val" id="val-herdRadius">42°</span>
+            <label for="slider-dartSpeed">Glöggpil-fart (<code>dartSpeed</code>)</label>
+            <span class="slider-val" id="val-dartSpeed">4 /s</span>
           </div>
-          <input id="slider-herdRadius" type="range" min="20" max="75" step="1" value="42">
+          <input id="slider-dartSpeed" type="range" min="2" max="8" step="0.5" value="4">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-panicSpeed">Panikgräns fart (<code>panicSpeed</code>)</label>
-            <span class="slider-val" id="val-panicSpeed">115 °/s</span>
+            <label for="slider-calmPerHit">Lugn per träff (<code>calmPerHit</code>)</label>
+            <span class="slider-val" id="val-calmPerHit">32%</span>
           </div>
-          <input id="slider-panicSpeed" type="range" min="40" max="260" step="5" value="115">
+          <input id="slider-calmPerHit" type="range" min="15" max="50" step="1" value="32">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-maxSpeed">Andens maxfart (<code>maxSpeed</code>)</label>
-            <span class="slider-val" id="val-maxSpeed">48 °/s</span>
+            <label for="slider-frostDuration">Rimfrost-tid (<code>frostDuration</code>)</label>
+            <span class="slider-val" id="val-frostDuration">14 s</span>
           </div>
-          <input id="slider-maxSpeed" type="range" min="18" max="95" step="2" value="48">
+          <input id="slider-frostDuration" type="range" min="6" max="25" step="1" value="14">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-trapRadius">Fällradie (<code>trapRadius</code>)</label>
-            <span class="slider-val" id="val-trapRadius">22°</span>
+            <label for="slider-towElasticity">Koppel-elasticitet (<code>towElasticity</code>)</label>
+            <span class="slider-val" id="val-towElasticity">22°</span>
           </div>
-          <input id="slider-trapRadius" type="range" min="10" max="38" step="1" value="22">
+          <input id="slider-towElasticity" type="range" min="10" max="40" step="1" value="22">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-pullStrength">Strålstyrka (<code>pullStrength</code>)</label>
-            <span class="slider-val" id="val-pullStrength">26 %/s</span>
+            <label for="slider-obstacleCount">Värmehinder (<code>obstacleCount</code>)</label>
+            <span class="slider-val" id="val-obstacleCount">5 st</span>
           </div>
-          <input id="slider-pullStrength" type="range" min="10" max="60" step="2" value="26">
+          <input id="slider-obstacleCount" type="range" min="2" max="10" step="1" value="5">
         </div>
 
         <div class="debug-grid" id="sensor-debug">
@@ -827,7 +831,7 @@
           <div>Yaw: <b id="dbg-yaw">0.0°</b></div>
           <div>Pitch: <b id="dbg-pitch">0.0°</b></div>
           <div>Sikt-fart: <b id="dbg-speed">0 °/s</b></div>
-          <div>Ande: <b id="dbg-spirit">idle</b></div>
+          <div>Ande: <b id="dbg-spirit">hyper (100%)</b></div>
         </div>
 
         <div class="trim-actions">

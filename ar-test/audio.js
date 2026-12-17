@@ -1,6 +1,7 @@
 /**
- * SoundEngine — Pure Web Audio API sound synthesis + optional haptic feedback.
- * Zero external audio files required (Fas 0).
+ * SoundEngine — Pure Web Audio API sound synthesis + optional haptic feedback (Fas 1).
+ * Sounds for Glöggpilar (fire + hit), Rimfroststråle (icy hum), Värmehinder (sizzle),
+ * and Swish-portal stages (1/3, 2/3, 3/3).
  */
 export class SoundEngine {
   constructor() {
@@ -12,9 +13,6 @@ export class SoundEngine {
     this._beamHapticTimer = 0;
   }
 
-  /**
-   * Must be called inside a user gesture (click/touchstart) to unlock audio on iOS Safari.
-   */
   unlock() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -34,7 +32,7 @@ export class SoundEngine {
   setMuted(muted) {
     this.muted = Boolean(muted);
     if (this.muted) {
-      this.stopBeam();
+      this.stopFrostBeam();
     }
   }
 
@@ -70,9 +68,6 @@ export class SoundEngine {
 
   /**
    * Accelerating sonar/radar ping when tracking the spirit.
-   * @param {number} dt Delta time in seconds
-   * @param {number} proximity 0 (far/opposite) to 1 (dead center)
-   * @param {boolean} active Whether radar pings should tick
    */
   updateRadar(dt, proximity, active) {
     if (!active || this._beamActive || !this._ready()) return;
@@ -80,7 +75,6 @@ export class SoundEngine {
     if (this._radarCooldown <= 0) {
       const p = Math.max(0, Math.min(1, proximity));
       this._playRadarPing(p);
-      // Faster pings when close (1.15s far -> 0.19s right on spirit)
       this._radarCooldown = 1.15 - p * 0.96;
     }
   }
@@ -90,14 +84,12 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-
     const baseFreq = 460 + proximity * 740;
-    const peakGain = 0.035 + proximity * 0.055;
+    const peakGain = 0.03 + proximity * 0.05;
 
     osc.type = 'sine';
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.12, now + 0.07);
-
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(peakGain, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
@@ -108,138 +100,107 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
-  playBarrierPlace() {
-    this.vibrate(25);
+  /**
+   * Glöggpil firing: crisp warm whoosh/pop.
+   */
+  playDartFire() {
+    this.vibrate(14);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
-    const notes = [587.33, 880, 1174.66]; // D5, A5, D6 festive sparkle
-    notes.forEach((freq, i) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const t = now + i * 0.04;
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.09, t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.26);
-    });
-  }
 
-  playBarrierBlocked() {
-    this.vibrate([20, 20, 20]);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(210, now);
-    osc.frequency.linearRampToValueAtTime(145, now + 0.13);
-    gain.gain.setValueAtTime(0.07, now);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.14);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.16);
   }
 
-  playBarrierBounce() {
-    this.vibrate(18);
+  /**
+   * Glöggpil hit: warm spice puff + bubbly chime.
+   */
+  playDartHit() {
+    this.vibrate([20, 15, 25]);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(980, now + 0.08);
-    osc.frequency.exponentialRampToValueAtTime(620, now + 0.18);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.21);
-  }
 
-  playPanic() {
-    this.vibrate([30, 25, 45]);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(860, now);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.28);
-
-    lfo.frequency.setValueAtTime(28, now);
-    lfoGain.gain.setValueAtTime(75, now);
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    lfo.start(now);
-    osc.stop(now + 0.31);
-    lfo.stop(now + 0.31);
-  }
-
-  playTrapEnter() {
-    this.vibrate(25);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    [523.25, 659.25].forEach((freq, idx) => {
+    // Warm thud + chime
+    [392, 587.33].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      const t = now + idx * 0.05;
+      const t = now + idx * 0.03;
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.09, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.12);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.22);
+      osc.stop(t + 0.2);
     });
-  }
 
-  playPhaseBreakout() {
-    this.vibrate([45, 30, 70]);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(980, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.42);
-    gain.gain.setValueAtTime(0.15, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.46);
+    // Spice puff noise
+    const bufLen = Math.floor(this.ctx.sampleRate * 0.14);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1200, now);
+    filter.Q.setValueAtTime(1.4, now);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.09, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.ctx.destination);
+    noise.start(now);
   }
 
   /**
-   * Continuous crackling Ghostbusters-inspired proton beam synth.
-   * @param {boolean} active
-   * @param {number} progress 0..1 capture progress
-   * @param {number} tension 0..1 how hard the spirit is pulling / off-center
-   * @param {number} dt
+   * Rimfroststråle lock chime.
    */
-  setBeamState(active, progress = 0, tension = 0, dt = 0.016) {
+  playFrostLock() {
+    this.vibrate(25);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    [783.99, 1046.5, 1318.5].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + i * 0.035;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.09, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /**
+   * Continuous icy hum ("isigt surr") while Rimfroststråle is locked.
+   */
+  setFrostBeamState(active, frostRatio = 1, tension = 0, dt = 0.016) {
     if (!active || !this._ready()) {
-      this.stopBeam();
+      this.stopFrostBeam();
       return;
     }
 
@@ -247,96 +208,89 @@ export class SoundEngine {
     if (!this._beamNodes) {
       const masterGain = this.ctx.createGain();
       masterGain.gain.setValueAtTime(0.001, now);
-      masterGain.gain.linearRampToValueAtTime(0.11, now + 0.06);
+      masterGain.gain.linearRampToValueAtTime(0.09, now + 0.06);
       masterGain.connect(this.ctx.destination);
 
-      // Core plasma hum
+      // Icy crystalline shimmer
+      const shimmerOsc = this.ctx.createOscillator();
+      shimmerOsc.type = 'triangle';
+      shimmerOsc.frequency.setValueAtTime(420, now);
+
       const humOsc = this.ctx.createOscillator();
-      humOsc.type = 'sawtooth';
-      humOsc.frequency.setValueAtTime(115, now);
+      humOsc.type = 'sine';
+      humOsc.frequency.setValueAtTime(160, now);
 
-      const humFilter = this.ctx.createBiquadFilter();
-      humFilter.type = 'bandpass';
-      humFilter.frequency.setValueAtTime(420, now);
-      humFilter.Q.setValueAtTime(2.5, now);
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1400, now);
+      filter.Q.setValueAtTime(3.2, now);
 
-      const humGain = this.ctx.createGain();
-      humGain.gain.setValueAtTime(0.65, now);
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.setValueAtTime(10, now);
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.setValueAtTime(22, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(shimmerOsc.frequency);
 
-      humOsc.connect(humFilter);
-      humFilter.connect(humGain);
-      humGain.connect(masterGain);
-
-      // Electric crackle via filtered noise buffer
-      const bufferSize = this.ctx.sampleRate * 1;
-      const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        // Spiky crackle texture
-        const r = Math.random() * 2 - 1;
-        data[i] = Math.abs(r) > 0.72 ? r : r * 0.25;
+      // Icy wind/frost hiss
+      const bufSize = this.ctx.sampleRate;
+      const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
       }
-
       const noiseSrc = this.ctx.createBufferSource();
-      noiseSrc.buffer = noiseBuffer;
+      noiseSrc.buffer = noiseBuf;
       noiseSrc.loop = true;
 
       const noiseFilter = this.ctx.createBiquadFilter();
-      noiseFilter.type = 'bandpass';
-      noiseFilter.frequency.setValueAtTime(1850, now);
-      noiseFilter.Q.setValueAtTime(1.8, now);
+      noiseFilter.type = 'highpass';
+      noiseFilter.frequency.setValueAtTime(2600, now);
 
       const noiseGain = this.ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.45, now);
+      noiseGain.gain.setValueAtTime(0.22, now);
 
+      shimmerOsc.connect(filter);
+      filter.connect(masterGain);
+      humOsc.connect(masterGain);
       noiseSrc.connect(noiseFilter);
       noiseFilter.connect(noiseGain);
       noiseGain.connect(masterGain);
 
-      // Pitch flutter LFO
-      const lfo = this.ctx.createOscillator();
-      lfo.frequency.setValueAtTime(18, now);
-      const lfoGain = this.ctx.createGain();
-      lfoGain.gain.setValueAtTime(14, now);
-      lfo.connect(lfoGain);
-      lfoGain.connect(humOsc.frequency);
-
+      shimmerOsc.start(now);
       humOsc.start(now);
       noiseSrc.start(now);
       lfo.start(now);
 
       this._beamNodes = {
         masterGain,
+        shimmerOsc,
         humOsc,
-        humFilter,
+        filter,
         noiseSrc,
-        noiseFilter,
         noiseGain,
         lfo,
-        lfoGain,
       };
       this._beamActive = true;
     }
 
-    // Modulate pitch & crackle intensity by capture progress & tension
-    const p = Math.max(0, Math.min(1, progress));
     const t = Math.max(0, Math.min(1, tension));
-    const { humOsc, humFilter, noiseFilter, noiseGain, lfo } = this._beamNodes;
-    humOsc.frequency.setTargetAtTime(110 + p * 140 + t * 55, now, 0.04);
-    humFilter.frequency.setTargetAtTime(380 + p * 950, now, 0.04);
-    noiseFilter.frequency.setTargetAtTime(1600 + t * 1400, now, 0.04);
-    noiseGain.gain.setTargetAtTime(0.35 + t * 0.5, now, 0.04);
-    lfo.frequency.setTargetAtTime(16 + t * 24, now, 0.04);
+    const f = Math.max(0, Math.min(1, frostRatio));
+    const { shimmerOsc, humOsc, filter, noiseGain, lfo } = this._beamNodes;
+    shimmerOsc.frequency.setTargetAtTime(380 + f * 120 + t * 220, now, 0.04);
+    humOsc.frequency.setTargetAtTime(140 + t * 95, now, 0.04);
+    filter.frequency.setTargetAtTime(1100 + t * 1400, now, 0.04);
+    noiseGain.gain.setTargetAtTime(0.18 + t * 0.25, now, 0.04);
+    lfo.frequency.setTargetAtTime(8 + t * 22, now, 0.04);
 
-    // Periodic subtle haptic pulse on Android during tug-of-war
     this._beamHapticTimer -= dt;
     if (this._beamHapticTimer <= 0) {
-      this.vibrate(t > 0.5 ? 24 : 12);
-      this._beamHapticTimer = t > 0.5 ? 0.14 : 0.24;
+      this.vibrate(t > 0.7 ? 20 : 10);
+      this._beamHapticTimer = t > 0.7 ? 0.14 : 0.28;
     }
   }
 
-  stopBeam() {
+  stopFrostBeam() {
     if (!this._beamNodes) {
       this._beamActive = false;
       return;
@@ -348,6 +302,7 @@ export class SoundEngine {
       nodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.02);
       setTimeout(() => {
         try {
+          nodes.shimmerOsc.stop();
           nodes.humOsc.stop();
           nodes.noiseSrc.stop();
           nodes.lfo.stop();
@@ -357,18 +312,105 @@ export class SoundEngine {
         }
       }, 90);
     } catch {
-      // Ignore cleanup errors
+      // Ignore
     }
     this._beamNodes = null;
     this._beamActive = false;
   }
 
+  /**
+   * Beam snapped from pulling too fast/hard.
+   */
+  playBeamSnap() {
+    this.stopFrostBeam();
+    this.vibrate([25, 20, 35]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
+  /**
+   * Värmehinder hit: sizzling steam sound ("fräsande ljud").
+   */
+  playObstacleMelt() {
+    this.stopFrostBeam();
+    this.vibrate([40, 25, 55]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    const dur = 0.45;
+    const bufSize = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const env = Math.pow(1 - i / bufSize, 1.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(4200, now);
+    filter.frequency.exponentialRampToValueAtTime(1400, now + dur);
+    filter.Q.setValueAtTime(1.1, now);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start(now);
+  }
+
+  /**
+   * Portal goal chime for 1/3, 2/3, 3/3.
+   */
+  playPortalGoal(stage, totalStages = 3) {
+    this.stopFrostBeam();
+    this.vibrate([35, 25, 65]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    const baseSemitones = (stage - 1) * 2;
+    const ratio = Math.pow(2, baseSemitones / 12);
+    const notes = [523.25 * ratio, 659.25 * ratio, 783.99 * ratio, 1046.5 * ratio];
+    const count = stage >= totalStages ? 4 : 3;
+
+    for (let i = 0; i < count; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + i * 0.075;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.13, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    }
+  }
+
   playVictory() {
-    this.stopBeam();
+    this.stopFrostBeam();
     this.vibrate([50, 35, 50, 35, 140]);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
-    // Festive fanfare arpeggio (C5, E5, G5, B5, C6)
     const melody = [
       { freq: 523.25, time: 0.0, dur: 0.22 },
       { freq: 659.25, time: 0.11, dur: 0.22 },

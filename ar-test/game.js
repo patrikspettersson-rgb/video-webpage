@@ -1,20 +1,22 @@
 /**
- * SpiritGame — Pure 360° game physics & state machine for "Ringa in Swish-anden".
- * Strictly decoupled from DOM, sensors, audio, and Canvas rendering so the engine
- * can later run authoritatively over WebSockets for multiplayer.
+ * SpiritGame — Pure 360° game physics & state machine for "Ringa in Swish-anden" (Fas 1).
+ * Mechanics: Glöggpilar (calm rowdiness), Rimfroststråle (elastic tow),
+ * Värmehinder (heat obstacles that melt frost), and 3-stage Swish-portal at yaw = 0°.
+ * Strictly decoupled from DOM, sensors, audio, and Canvas rendering.
  */
 
 export const DEFAULT_CONFIG = Object.freeze({
-  totalPhases: 2,
-  herdRadius: 42,
-  panicSpeed: 115,
-  maxSpeed: 48,
-  trapRadius: 22,
-  pullStrength: 26,
+  totalStages: 3,
+  dartSpeed: 4.0,      // 1/s -> 0.25s flight time at 4.0
+  calmPerHit: 32,      // % rowdiness reduced per glöggpil hit
+  frostDuration: 14,   // seconds before frost bubble thaws
+  towElasticity: 22,   // max elastic stretch in degrees before high tension/snap
+  obstacleCount: 5,    // heat obstacles between spirit and portal
 });
 
-export const BARRIER_EXCLUSION_DEG = 14;
-export const MAX_BARRIERS = 2;
+export const PORTAL_RADIUS_DEG = 16;
+export const FROST_UNLOCK_THRESHOLD = 30; // rowdiness < 30% unlocks Rimfroststråle
+export const DART_COOLDOWN_SEC = 0.32;
 
 export function wrapAngle360(deg) {
   return ((deg % 360) + 360) % 360;
@@ -37,7 +39,7 @@ function clamp(v, min, max) {
 export class SpiritGame {
   constructor(initialConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...initialConfig };
-    this._nextBarrierId = 1;
+    this._nextId = 1;
     this.reset('2d');
   }
 
@@ -47,16 +49,19 @@ export class SpiritGame {
 
   setConfig(partial) {
     const next = { ...this.config };
-    if (partial.totalPhases !== undefined) next.totalPhases = clamp(Math.round(Number(partial.totalPhases)), 1, 4);
-    if (partial.herdRadius !== undefined) next.herdRadius = clamp(Number(partial.herdRadius), 20, 75);
-    if (partial.panicSpeed !== undefined) next.panicSpeed = clamp(Number(partial.panicSpeed), 40, 260);
-    if (partial.maxSpeed !== undefined) next.maxSpeed = clamp(Number(partial.maxSpeed), 18, 95);
-    if (partial.trapRadius !== undefined) next.trapRadius = clamp(Number(partial.trapRadius), 10, 38);
-    if (partial.pullStrength !== undefined) next.pullStrength = clamp(Number(partial.pullStrength), 10, 60);
+    if (partial.totalStages !== undefined) next.totalStages = clamp(Math.round(Number(partial.totalStages)), 1, 5);
+    if (partial.dartSpeed !== undefined) next.dartSpeed = clamp(Number(partial.dartSpeed), 2.0, 8.0);
+    if (partial.calmPerHit !== undefined) next.calmPerHit = clamp(Number(partial.calmPerHit), 15, 50);
+    if (partial.frostDuration !== undefined) next.frostDuration = clamp(Number(partial.frostDuration), 6, 25);
+    if (partial.towElasticity !== undefined) next.towElasticity = clamp(Number(partial.towElasticity), 10, 40);
+    if (partial.obstacleCount !== undefined) next.obstacleCount = clamp(Math.round(Number(partial.obstacleCount)), 2, 10);
     this.config = next;
-    // Keep current phase within bounds if user lowers totalPhases live
-    if (this.phase > this.config.totalPhases && this.status === 'playing') {
-      this.phase = this.config.totalPhases;
+
+    if (this.stage > this.config.totalStages && this.status === 'playing') {
+      this.stage = this.config.totalStages;
+    }
+    if (this.status === 'playing' && partial.obstacleCount !== undefined) {
+      this._spawnObstaclesForStage(this.stage);
     }
   }
 
@@ -66,30 +71,31 @@ export class SpiritGame {
 
   reset(initialMode = '2d') {
     this.status = 'idle'; // 'idle' | 'playing' | 'victory'
-    this.phase = 1;
-    this.captureProgress = 0; // 0..100
+    this.stage = 1;
+    this.portalCharges = 0; // 0..totalStages
+    this.rowdiness = 100; // 0..100%
+    this.frostRemaining = 0; // seconds remaining
+    this.frostMax = this.config.frostDuration;
     this.beamLocked = false;
     this.beamTension = 0; // 0..1
-    this.inTrapZone = false;
-    this.screenShake = 0; // 0..1
+    this.overstrainTimer = 0;
+    this.dartCooldown = 0;
+    this.screenShake = 0;
 
-    this.barriers = [];
+    this.darts = [];
+    this.obstacles = [];
     this.particles = [];
 
     this.spirit = {
-      yaw: 105,
+      yaw: 110,
       pitch: 4,
       vyaw: 0,
       vpitch: 0,
-      state: 'idle', // 'idle' | 'herded' | 'panic' | 'trapped' | 'capturing' | 'captured'
-      panicTimer: 0,
-      panicCooldown: 0,
+      state: 'hyper', // 'hyper' | 'calming' | 'frostable' | 'towed' | 'captured'
       wanderPhase: Math.random() * Math.PI * 2,
-      tugTimer: 0,
-      tugYaw: 0,
-      tugPitch: 0,
+      wobblePhase: 0,
       scale: 1,
-      statusFlash: 0,
+      hitFlash: 0,
     };
 
     this._modesSeen = new Set();
@@ -97,9 +103,9 @@ export class SpiritGame {
 
     this.stats = {
       elapsedSec: 0,
-      barriersPlaced: 0,
-      panicCount: 0,
-      bounces: 0,
+      dartsFired: 0,
+      dartHits: 0,
+      meltCount: 0,
       modeLabel: initialMode === 'ar' ? 'AR' : '2D',
     };
 
@@ -109,7 +115,7 @@ export class SpiritGame {
   start(mode = '2d') {
     this.reset(mode);
     this.status = 'playing';
-    this._spawnSpiritAwayFromTrap(90, 140);
+    this._spawnStage(1);
   }
 
   recordMode(mode) {
@@ -124,90 +130,142 @@ export class SpiritGame {
     }
   }
 
-  _spawnSpiritAwayFromTrap(minDeg = 95, maxDeg = 155) {
+  _spawnStage(stageNum) {
+    this.stage = stageNum;
+    this.rowdiness = 100;
+    this.frostRemaining = 0;
+    this.beamLocked = false;
+    this.beamTension = 0;
+    this.overstrainTimer = 0;
+    this.darts = [];
+
+    // Spawn spirit 95°–140° away from portal (0°)
     const side = Math.random() < 0.5 ? 1 : -1;
-    const dist = minDeg + Math.random() * (maxDeg - minDeg);
+    const dist = 95 + Math.random() * 45;
     this.spirit.yaw = wrapAngle360(side * dist);
     this.spirit.pitch = (Math.random() - 0.5) * 18;
-    this.spirit.vyaw = -side * 10;
+    this.spirit.vyaw = -side * 12;
     this.spirit.vpitch = 0;
-    this.spirit.state = 'idle';
-    this.spirit.panicTimer = 0;
+    this.spirit.state = 'hyper';
     this.spirit.scale = 1;
+    this.spirit.hitFlash = 0;
+
+    this._spawnObstaclesForStage(stageNum, side);
   }
 
-  /**
-   * Checks whether a barrier can be placed at the given yaw without blocking the trap opening (±14°).
-   */
-  canPlaceBarrierAt(yaw) {
-    return Math.abs(shortestAngleDiff(0, wrapAngle360(yaw))) >= BARRIER_EXCLUSION_DEG;
-  }
+  _spawnObstaclesForStage(stageNum, preferredSide = null) {
+    const count = this.config.obstacleCount;
+    const side = preferredSide || (shortestAngleDiff(0, this.spirit.yaw) >= 0 ? 1 : -1);
+    const obstacles = [];
 
-  /**
-   * Places a movable light barrier at `yaw`. Max 2 barriers; a 3rd moves the oldest.
-   */
-  placeBarrier(yaw) {
-    if (this.status !== 'playing') {
-      return { ok: false, reason: 'not_playing' };
-    }
-    const normYaw = wrapAngle360(yaw);
-    if (!this.canPlaceBarrierAt(normYaw)) {
-      this.screenShake = Math.max(this.screenShake, 0.25);
-      return { ok: false, reason: 'trap_blocked' };
-    }
+    // Place heat obstacles in a slalom corridor between portal (0°) and spirit (~110°)
+    // Keep |yaw| >= 22° so the portal opening itself is clear.
+    const minYaw = 24;
+    const maxYaw = 105;
+    const isTighter = stageNum >= 3;
 
-    let movedOldest = false;
-    if (this.barriers.length >= MAX_BARRIERS) {
-      this.barriers.shift();
-      movedOldest = true;
-    }
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      // Alternate slightly around the slalom path
+      const yawDist = minYaw + t * (maxYaw - minYaw) + (Math.random() - 0.5) * 6;
+      const yaw = wrapAngle360(side * yawDist);
+      const zigZag = i % 2 === 0 ? 1 : -1;
+      const pitchSpread = isTighter ? 11 : 15;
+      const pitch = clamp(zigZag * (6 + Math.random() * pitchSpread), -24, 24);
+      const radius = isTighter ? 9.5 : 8.2;
 
-    const barrier = {
-      id: this._nextBarrierId++,
-      yaw: normYaw,
-      hitFlash: 1.0,
-      createdAt: this.stats.elapsedSec,
-    };
-    this.barriers.push(barrier);
-    this.stats.barriersPlaced += 1;
-
-    // Festive golden string-light sparkle burst along the new barrier
-    for (let i = 0; i < 16; i++) {
-      this._spawnParticle({
-        yaw: normYaw + (Math.random() - 0.5) * 3,
-        pitch: -30 + (i / 15) * 60 + (Math.random() - 0.5) * 3,
-        vyaw: (Math.random() - 0.5) * 26,
-        vpitch: (Math.random() - 0.5) * 16,
-        life: 0.45 + Math.random() * 0.35,
-        color: i % 2 === 0 ? '#fde047' : '#67e8f9',
-        size: 2.5 + Math.random() * 2.5,
+      obstacles.push({
+        id: this._nextId++,
+        baseYaw: yaw,
+        basePitch: pitch,
+        yaw,
+        pitch,
+        radius,
+        moveAmpYaw: stageNum >= 2 ? (stageNum >= 3 ? 6.5 : 4.5) : 0,
+        moveAmpPitch: stageNum >= 2 ? (stageNum >= 3 ? 8.5 : 6.0) : 0,
+        moveSpeed: stageNum >= 2 ? (stageNum >= 3 ? 1.55 : 1.05) + Math.random() * 0.4 : 0,
+        phase: Math.random() * Math.PI * 2,
+        meltFlash: 0,
       });
     }
 
-    return { ok: true, movedOldest, barrier };
+    this.obstacles = obstacles;
+  }
+
+  canLockFrost() {
+    return this.status === 'playing' && this.rowdiness < FROST_UNLOCK_THRESHOLD;
+  }
+
+  /**
+   * Fires a Glöggpil projectile toward (aimYaw, aimPitch) with ~0.25s flight time.
+   */
+  fireDart(aimYaw, aimPitch) {
+    if (this.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    if (this.dartCooldown > 0) return { ok: false, reason: 'cooldown' };
+
+    this.dartCooldown = DART_COOLDOWN_SEC;
+    this.stats.dartsFired += 1;
+
+    this.darts.push({
+      id: this._nextId++,
+      targetYaw: wrapAngle360(aimYaw),
+      targetPitch: clamp(aimPitch, -35, 35),
+      progress: 0, // 0..1
+      hitChecked: false,
+    });
+
+    return { ok: true };
+  }
+
+  /**
+   * Attempts to engage Rimfroststråle lock (used by 2D toggle and AR hold).
+   */
+  engageFrostBeam() {
+    if (this.status !== 'playing') return { ok: false, reason: 'not_playing' };
+    if (this.rowdiness >= FROST_UNLOCK_THRESHOLD && this.frostRemaining <= 0) {
+      return { ok: false, reason: 'too_rowdy' };
+    }
+    if (!this.beamLocked) {
+      this.beamLocked = true;
+      this.overstrainTimer = 0;
+      const stageDurationScale = this.stage >= 3 ? 0.78 : this.stage === 2 ? 0.9 : 1.0;
+      this.frostMax = this.config.frostDuration * stageDurationScale;
+      if (this.frostRemaining <= 0.5) {
+        this.frostRemaining = this.frostMax;
+      }
+      return { ok: true };
+    }
+    return { ok: true };
+  }
+
+  releaseFrostBeam() {
+    if (this.beamLocked) {
+      this.beamLocked = false;
+      this.beamTension = 0;
+      this.overstrainTimer = 0;
+      return true;
+    }
+    return false;
   }
 
   /**
    * Advances simulation by `dt` seconds.
    * @param {number} dt
-   * @param {{ aimYaw: number, aimPitch: number, angularSpeed: number, beamHeld: boolean }} input
-   * @returns {Array<{type: string, [key: string]: any}>} Simulation events for audio/UI
+   * @param {{ aimYaw: number, aimPitch: number, angularSpeed: number, beamActive: boolean }} input
    */
   update(dt, input) {
     const safeDt = Math.max(0.001, Math.min(0.05, dt));
     const events = [];
 
-    // Update particles even on victory screen for confetti & trails
     this._updateParticles(safeDt);
+    this.screenShake = Math.max(0, this.screenShake - safeDt * 2.5);
+    this.dartCooldown = Math.max(0, this.dartCooldown - safeDt);
 
-    // Decay barrier hit flash & screen shake
-    for (const b of this.barriers) {
-      b.hitFlash = Math.max(0, b.hitFlash - safeDt * 2.4);
+    for (const obs of this.obstacles) {
+      obs.meltFlash = Math.max(0, obs.meltFlash - safeDt * 2.5);
     }
-    this.screenShake = Math.max(0, this.screenShake - safeDt * 2.6);
 
     if (this.status === 'victory') {
-      // Gently suck captured spirit into trap core
       this.spirit.yaw = wrapAngle360(
         this.spirit.yaw + shortestAngleDiff(this.spirit.yaw, 0) * Math.min(1, safeDt * 8)
       );
@@ -225,412 +283,317 @@ export class SpiritGame {
     const aimYaw = wrapAngle360(input.aimYaw || 0);
     const aimPitch = clamp(input.aimPitch || 0, -35, 35);
     const angularSpeed = Math.max(0, input.angularSpeed || 0);
-    const beamHeld = Boolean(input.beamHeld);
+    const beamActive = Boolean(input.beamActive);
 
     const sp = this.spirit;
     const cfg = this.config;
-    const phaseBoost = 1 + (this.phase - 1) * 0.22; // Phase 2+ is ~22% quicker per phase
-    const effectiveMaxSpeed = cfg.maxSpeed * phaseBoost;
 
-    sp.panicCooldown = Math.max(0, sp.panicCooldown - safeDt);
-    sp.statusFlash = Math.max(0, sp.statusFlash - safeDt * 2.0);
-    sp.wanderPhase += safeDt * (1.35 + (this.phase - 1) * 0.35);
+    sp.hitFlash = Math.max(0, sp.hitFlash - safeDt * 3.0);
+    sp.wobblePhase += safeDt * 7.5;
 
-    const aimToSpiritYaw = shortestAngleDiff(aimYaw, sp.yaw);
-    const aimToSpiritPitch = sp.pitch - aimPitch;
-    const aimDist = Math.hypot(aimToSpiritYaw, aimToSpiritPitch);
-
-    const distToTrapBefore = angularDistance(0, 0, sp.yaw, sp.pitch);
-    const wasInTrap = this.inTrapZone;
-    this.inTrapZone = distToTrapBefore <= cfg.trapRadius;
-
-    if (!wasInTrap && this.inTrapZone && !this.beamLocked) {
-      events.push({ type: 'trap_enter' });
+    // 1. Update moving heat obstacles (Stage 2 & 3)
+    for (const obs of this.obstacles) {
+      if (obs.moveSpeed > 0) {
+        obs.phase += obs.moveSpeed * safeDt;
+        obs.yaw = wrapAngle360(obs.baseYaw + Math.sin(obs.phase) * obs.moveAmpYaw);
+        obs.pitch = clamp(obs.basePitch + Math.cos(obs.phase * 1.25) * obs.moveAmpPitch, -28, 28);
+      }
     }
 
-    // Engage proton beam lock if player holds button while spirit is inside trap zone
-    if (beamHeld && !this.beamLocked && this.inTrapZone) {
-      this.beamLocked = true;
-      sp.panicTimer = 0;
-      sp.tugTimer = 0.2;
-      events.push({ type: 'beam_lock' });
-    } else if (!beamHeld && this.beamLocked) {
-      this.beamLocked = false;
-      this.beamTension = 0;
-    }
+    // 2. Update Glöggpil projectiles
+    for (let i = this.darts.length - 1; i >= 0; i--) {
+      const d = this.darts[i];
+      d.progress += cfg.dartSpeed * safeDt;
 
-    const prevYaw = sp.yaw;
+      if (!d.hitChecked && d.progress >= 0.85) {
+        const hitDist = angularDistance(d.targetYaw, d.targetPitch, sp.yaw, sp.pitch);
+        if (hitDist <= 12.5) {
+          d.hitChecked = true;
+          this.darts.splice(i, 1);
 
-    // --------------------------------------------------------
-    // BRANCH A: Active Proton Beam Tug-of-War
-    // --------------------------------------------------------
-    if (this.beamLocked && beamHeld) {
-      sp.state = 'capturing';
+          this.stats.dartHits += 1;
+          this.rowdiness = Math.max(0, this.rowdiness - cfg.calmPerHit);
+          sp.hitFlash = 1.0;
+          this.screenShake = Math.max(this.screenShake, 0.22);
 
-      // Periodic directional tugs from the spirit trying to wrench free
-      sp.tugTimer -= safeDt;
-      if (sp.tugTimer <= 0) {
-        sp.tugTimer = 0.55 + Math.random() * 0.5;
-        const angle = Math.random() * Math.PI * 2;
-        const tugMag = (26 + (this.phase - 1) * 10) * (0.8 + Math.random() * 0.4);
-        sp.tugYaw = Math.cos(angle) * tugMag;
-        sp.tugPitch = Math.sin(angle) * tugMag * 0.65;
-      }
-
-      const lockRadius = 26;
-      const maxBreakRadius = 46;
-      const toTrapYaw = shortestAngleDiff(sp.yaw, 0);
-      const toTrapPitch = 0 - sp.pitch;
-
-      if (aimDist <= lockRadius) {
-        const lockQuality = clamp(1 - (aimDist / lockRadius) * 0.42, 0.58, 1.0);
-        this.captureProgress = Math.min(100, this.captureProgress + cfg.pullStrength * lockQuality * safeDt);
-        this.beamTension = clamp(0.28 + (aimDist / lockRadius) * 0.52, 0.28, 0.85);
-        this.screenShake = Math.max(this.screenShake, 0.16 + this.beamTension * 0.36);
-
-        // Beam tethers spirit toward trap center while it fights back
-        const pullForce = 2.6;
-        sp.vyaw += (sp.tugYaw * 2.1 + toTrapYaw * pullForce - sp.vyaw * 3.4) * safeDt;
-        sp.vpitch += (sp.tugPitch * 2.1 + toTrapPitch * pullForce - sp.vpitch * 3.4) * safeDt;
-      } else if (aimDist <= maxBreakRadius) {
-        // Off-target strain: beam sputters & progress slowly slips
-        this.captureProgress = Math.max(0, this.captureProgress - 11 * safeDt);
-        this.beamTension = 1.0;
-        this.screenShake = Math.max(this.screenShake, 0.68);
-        sp.vyaw += (sp.tugYaw * 2.8 - sp.vyaw * 2.2) * safeDt;
-        sp.vpitch += (sp.tugPitch * 2.8 - sp.vpitch * 2.2) * safeDt;
-      } else {
-        // Aim drifted way too far — proton beam breaks
-        this.beamLocked = false;
-        this.beamTension = 0;
-        sp.state = 'idle';
-        events.push({ type: 'beam_break' });
-      }
-
-      // Clamp tug velocity so spirit stays energetic but trackable
-      const vMag = Math.hypot(sp.vyaw, sp.vpitch);
-      const maxTugSpeed = effectiveMaxSpeed * 0.92;
-      if (vMag > maxTugSpeed) {
-        sp.vyaw = (sp.vyaw / vMag) * maxTugSpeed;
-        sp.vpitch = (sp.vpitch / vMag) * maxTugSpeed;
-      }
-
-      sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
-      sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -30, 30);
-
-      // Keep tethered within extended trap leash during capture; if yanked too far, break
-      const distAfter = angularDistance(0, 0, sp.yaw, sp.pitch);
-      if (distAfter > cfg.trapRadius * 1.95 && this.beamLocked) {
-        this.beamLocked = false;
-        this.beamTension = 0;
-        events.push({ type: 'beam_break' });
-      }
-
-      // Crackling proton sparks around spirit
-      if (Math.random() < 0.65) {
-        this._spawnParticle({
-          yaw: sp.yaw + (Math.random() - 0.5) * 4,
-          pitch: sp.pitch + (Math.random() - 0.5) * 4,
-          vyaw: (Math.random() - 0.5) * 55,
-          vpitch: (Math.random() - 0.5) * 45,
-          life: 0.25 + Math.random() * 0.2,
-          color: Math.random() < 0.5 ? '#fde047' : '#34d399',
-          size: 2.2 + Math.random() * 2.4,
-        });
-      }
-
-      // Check 100% completion of current phase!
-      if (this.captureProgress >= 100) {
-        if (this.phase < cfg.totalPhases) {
-          this.phase += 1;
-          this.captureProgress = 0;
-          this.beamLocked = false;
-          this.beamTension = 0;
-          this.screenShake = 0.95;
-
-          // Burst of breakout sparks at trap
-          for (let i = 0; i < 28; i++) {
-            const ang = (i / 28) * Math.PI * 2;
-            const spd = 35 + Math.random() * 55;
+          // Spice puff particles
+          for (let p = 0; p < 18; p++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 20 + Math.random() * 48;
             this._spawnParticle({
               yaw: sp.yaw,
               pitch: sp.pitch,
               vyaw: Math.cos(ang) * spd,
               vpitch: Math.sin(ang) * spd * 0.7,
-              life: 0.5 + Math.random() * 0.4,
-              color: i % 2 === 0 ? '#fb7185' : '#fde047',
-              size: 3 + Math.random() * 2.5,
+              life: 0.35 + Math.random() * 0.3,
+              color: p % 3 === 0 ? '#fb7185' : p % 3 === 1 ? '#fbbf24' : '#f97316',
+              size: 2.8 + Math.random() * 2.5,
             });
           }
-
-          // Spirit escapes out into the 360° room for the next phase!
-          const escapeSide = Math.random() < 0.5 ? 1 : -1;
-          sp.vyaw = escapeSide * effectiveMaxSpeed * 2.1;
-          sp.vpitch = (Math.random() - 0.5) * 28;
-          sp.panicTimer = 1.15;
-          sp.panicCooldown = 1.5;
-          sp.state = 'panic';
-          sp.statusFlash = 1.0;
 
           events.push({
-            type: 'phase_breakout',
-            phase: this.phase,
-            totalPhases: cfg.totalPhases,
+            type: 'dart_hit',
+            rowdiness: this.rowdiness,
+            frostUnlocked: this.rowdiness < FROST_UNLOCK_THRESHOLD,
           });
-        } else {
-          // VICTORY!
-          this.captureProgress = 100;
-          this.beamLocked = false;
-          this.beamTension = 0;
-          this.status = 'victory';
-          sp.state = 'captured';
-          this.screenShake = 0.65;
+          continue;
+        }
+      }
 
-          // Festive victory confetti burst around the trap
-          const confettiColors = ['#34d399', '#fde047', '#38bdf8', '#fb7185', '#f8fafc'];
-          for (let i = 0; i < 55; i++) {
-            const ang = Math.random() * Math.PI * 2;
-            const spd = 18 + Math.random() * 68;
-            this._spawnParticle({
-              yaw: sp.yaw,
-              pitch: sp.pitch,
-              vyaw: Math.cos(ang) * spd,
-              vpitch: Math.sin(ang) * spd * 0.75 + 10,
-              life: 1.1 + Math.random() * 1.1,
-              color: confettiColors[i % confettiColors.length],
-              size: 3 + Math.random() * 3.5,
-              gravity: -18,
-            });
+      if (d.progress >= 1.0) {
+        // Missed puff at target point
+        for (let p = 0; p < 6; p++) {
+          this._spawnParticle({
+            yaw: d.targetYaw,
+            pitch: d.targetPitch,
+            vyaw: (Math.random() - 0.5) * 24,
+            vpitch: (Math.random() - 0.5) * 20,
+            life: 0.25,
+            color: 'rgba(251, 146, 60, 0.75)',
+            size: 2.2,
+          });
+        }
+        this.darts.splice(i, 1);
+      }
+    }
+
+    // 3. Handle Rimfroststråle lock / release
+    if (beamActive && !this.beamLocked && this.canLockFrost()) {
+      const res = this.engageFrostBeam();
+      if (res.ok) events.push({ type: 'frost_lock' });
+    } else if (!beamActive && this.beamLocked) {
+      this.releaseFrostBeam();
+    }
+
+    // 4. Spirit movement & Frost Bubble logic
+    if (this.beamLocked) {
+      sp.state = 'towed';
+      this.frostRemaining = Math.max(0, this.frostRemaining - safeDt);
+
+      // Elastic tether toward player's aim
+      const toAimYaw = shortestAngleDiff(sp.yaw, aimYaw);
+      const toAimPitch = aimPitch - sp.pitch;
+      const stretchDist = Math.hypot(toAimYaw, toAimPitch);
+
+      // Tension increases with stretch distance and rapid flicks
+      const stretchRatio = stretchDist / Math.max(8, cfg.towElasticity);
+      const speedStrain = Math.max(0, (angularSpeed - 140) / 160);
+      this.beamTension = clamp(stretchRatio * 0.72 + speedStrain * 0.45, 0, 1);
+
+      if (this.beamTension >= 0.96 || stretchDist > cfg.towElasticity * 1.65) {
+        this.overstrainTimer += safeDt;
+      } else {
+        this.overstrainTimer = Math.max(0, this.overstrainTimer - safeDt * 2.0);
+      }
+
+      // Snap if yanked too hard/fast for > 0.22s
+      if (this.overstrainTimer > 0.22) {
+        this.releaseFrostBeam();
+        this.screenShake = Math.max(this.screenShake, 0.45);
+        events.push({ type: 'beam_snap' });
+      } else if (this.frostRemaining <= 0) {
+        // Frost bubble melted naturally -> spirit stays nearby, rowdiness rises slightly
+        this.releaseFrostBeam();
+        this.rowdiness = Math.max(this.rowdiness, 45);
+        events.push({ type: 'frost_melted_time' });
+      } else {
+        // Smooth elastic spring pulling spirit toward reticle
+        const springK = 5.4;
+        const damping = 4.2;
+        sp.vyaw += (toAimYaw * springK - sp.vyaw * damping) * safeDt;
+        sp.vpitch += (toAimPitch * springK - sp.vpitch * damping) * safeDt;
+
+        sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
+        sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -32, 32);
+
+        // Icy frost particles
+        if (Math.random() < 0.45) {
+          this._spawnParticle({
+            yaw: sp.yaw + (Math.random() - 0.5) * 4,
+            pitch: sp.pitch + (Math.random() - 0.5) * 4,
+            vyaw: (Math.random() - 0.5) * 20,
+            vpitch: -8 - Math.random() * 14,
+            life: 0.35 + Math.random() * 0.25,
+            color: Math.random() < 0.5 ? '#bae6fd' : '#38bdf8',
+            size: 2.2 + Math.random() * 2,
+          });
+        }
+
+        // Check collision with Värmehinder!
+        for (const obs of this.obstacles) {
+          const dObs = angularDistance(sp.yaw, sp.pitch, obs.yaw, obs.pitch);
+          if (dObs < obs.radius + 3.5) {
+            obs.meltFlash = 1.0;
+            this.stats.meltCount += 1;
+            this.releaseFrostBeam();
+            this.frostRemaining = 0;
+            this.rowdiness = Math.max(this.rowdiness, 52);
+            this.screenShake = Math.max(this.screenShake, 0.72);
+
+            // Hop aside a short distance from the obstacle
+            const awayYaw = shortestAngleDiff(obs.yaw, sp.yaw) || (Math.random() < 0.5 ? 1 : -1);
+            const awayPitch = (sp.pitch - obs.pitch) || (Math.random() < 0.5 ? 1 : -1);
+            const mag = Math.max(1, Math.hypot(awayYaw, awayPitch));
+            sp.yaw = wrapAngle360(sp.yaw + (awayYaw / mag) * 16);
+            sp.pitch = clamp(sp.pitch + (awayPitch / mag) * 12, -28, 28);
+            sp.vyaw = (awayYaw / mag) * 26;
+            sp.vpitch = (awayPitch / mag) * 18;
+
+            for (let p = 0; p < 22; p++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 25 + Math.random() * 55;
+              this._spawnParticle({
+                yaw: obs.yaw,
+                pitch: obs.pitch,
+                vyaw: Math.cos(ang) * spd,
+                vpitch: Math.sin(ang) * spd * 0.7,
+                life: 0.4 + Math.random() * 0.35,
+                color: p % 2 === 0 ? '#fb7185' : '#f97316',
+                size: 2.8 + Math.random() * 2.5,
+              });
+            }
+
+            events.push({ type: 'obstacle_melt', obstacleId: obs.id });
+            break;
           }
+        }
 
-          events.push({ type: 'victory', stats: { ...this.stats } });
+        // Check if dragged into Swish-portal at (0°, 0°)!
+        if (this.beamLocked) {
+          const distToPortal = angularDistance(0, 0, sp.yaw, sp.pitch);
+          if (distToPortal <= PORTAL_RADIUS_DEG) {
+            this.portalCharges += 1;
+            this.releaseFrostBeam();
+            this.frostRemaining = 0;
+            this.screenShake = 0.85;
+
+            if (this.stage < cfg.totalStages) {
+              const completedStage = this.stage;
+              const nextStage = this.stage + 1;
+
+              // Portal charge burst
+              for (let p = 0; p < 30; p++) {
+                const ang = (p / 30) * Math.PI * 2;
+                const spd = 30 + Math.random() * 55;
+                this._spawnParticle({
+                  yaw: 0,
+                  pitch: 0,
+                  vyaw: Math.cos(ang) * spd,
+                  vpitch: Math.sin(ang) * spd * 0.75,
+                  life: 0.55 + Math.random() * 0.4,
+                  color: p % 2 === 0 ? '#34d399' : '#38bdf8',
+                  size: 3 + Math.random() * 2.5,
+                });
+              }
+
+              this._spawnStage(nextStage);
+              events.push({
+                type: 'stage_complete',
+                completedStage,
+                nextStage,
+                totalStages: cfg.totalStages,
+              });
+            } else {
+              // VICTORY (3/3)!
+              this.status = 'victory';
+              sp.state = 'captured';
+
+              const confettiColors = ['#34d399', '#fde047', '#38bdf8', '#fb7185', '#f8fafc'];
+              for (let p = 0; p < 60; p++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 20 + Math.random() * 70;
+                this._spawnParticle({
+                  yaw: 0,
+                  pitch: 0,
+                  vyaw: Math.cos(ang) * spd,
+                  vpitch: Math.sin(ang) * spd * 0.75 + 10,
+                  life: 1.2 + Math.random() * 1.1,
+                  color: confettiColors[p % confettiColors.length],
+                  size: 3 + Math.random() * 3.5,
+                  gravity: -18,
+                });
+              }
+
+              events.push({
+                type: 'victory',
+                stats: { ...this.stats },
+                completedStage: this.stage,
+                totalStages: cfg.totalStages,
+              });
+            }
+          }
         }
       }
     } else {
-      // --------------------------------------------------------
-      // BRANCH B: Free-roaming / Herding / Panic / Barrier Bounce
-      // --------------------------------------------------------
-      // Gentle decay of partial capture progress when beam isn't held
-      if (this.captureProgress > 0) {
-        this.captureProgress = Math.max(0, this.captureProgress - 14 * safeDt);
+      // Free-roaming spirit: speed & energy depend on rowdiness (0..100%) and stage
+      // Very slow recovery when left alone
+      const recoveryRate = this.stage >= 3 ? 3.2 : 2.2;
+      this.rowdiness = Math.min(100, this.rowdiness + recoveryRate * safeDt);
+
+      // Decay frost bubble slowly if unlocked/untethered
+      if (this.frostRemaining > 0) {
+        this.frostRemaining = Math.max(0, this.frostRemaining - safeDt * 0.55);
       }
 
-      const panicRadius = Math.min(26, cfg.herdRadius * 0.62);
+      const rowdyFactor = 0.25 + (this.rowdiness / 100) * 0.95; // sluggish when <30%, hyper at 100%
+      const stageSpeedScale = this.stage === 1 ? 0.85 : this.stage === 2 ? 1.0 : 1.22;
 
-      // Check for PANIC trigger (sweeping too fast directly near the spirit)
-      if (
-        sp.panicTimer <= 0 &&
-        sp.panicCooldown <= 0 &&
-        aimDist < panicRadius &&
-        angularSpeed >= cfg.panicSpeed
-      ) {
-        sp.panicTimer = 1.2;
-        sp.panicCooldown = 1.65;
-        sp.state = 'panic';
-        sp.statusFlash = 1.0;
-        this.stats.panicCount += 1;
-        this.screenShake = Math.max(this.screenShake, 0.55);
+      sp.state =
+        this.rowdiness < FROST_UNLOCK_THRESHOLD
+          ? 'frostable'
+          : this.rowdiness < 65
+          ? 'calming'
+          : 'hyper';
 
-        // Dart rapidly away from aim vector with slight cheeky offset
-        let dirYaw = aimToSpiritYaw;
-        let dirPitch = aimToSpiritPitch;
-        const mag = Math.hypot(dirYaw, dirPitch);
-        if (mag < 1) {
-          const randAng = Math.random() * Math.PI * 2;
-          dirYaw = Math.cos(randAng);
-          dirPitch = Math.sin(randAng);
-        } else {
-          dirYaw /= mag;
-          dirPitch /= mag;
-        }
+      sp.wanderPhase += safeDt * (1.2 + (this.rowdiness / 100) * 1.8) * stageSpeedScale;
 
-        const juke = (Math.random() - 0.5) * 0.65;
-        const cosJ = Math.cos(juke);
-        const sinJ = Math.sin(juke);
-        const burstYaw = dirYaw * cosJ - dirPitch * sinJ;
-        const burstPitch = dirYaw * sinJ + dirPitch * cosJ;
+      const baseYawSpeed = 42 * rowdyFactor * stageSpeedScale;
+      const wobble = this.rowdiness < 50 ? Math.sin(sp.wobblePhase) * 9 : 0;
+      const desiredVyaw = Math.sin(sp.wanderPhase) * baseYawSpeed + wobble;
+      const desiredVpitch = Math.cos(sp.wanderPhase * 1.43) * (18 * rowdyFactor) - sp.pitch * 0.4;
 
-        const panicBurstSpeed = effectiveMaxSpeed * 1.95;
-        sp.vyaw = burstYaw * panicBurstSpeed;
-        sp.vpitch = clamp(burstPitch * panicBurstSpeed * 0.55, -36, 36);
-
-        for (let i = 0; i < 14; i++) {
-          this._spawnParticle({
-            yaw: sp.yaw,
-            pitch: sp.pitch,
-            vyaw: (Math.random() - 0.5) * 65,
-            vpitch: (Math.random() - 0.5) * 45,
-            life: 0.35 + Math.random() * 0.25,
-            color: '#fb7185',
-            size: 2.5 + Math.random() * 2.5,
-          });
-        }
-
-        events.push({ type: 'panic' });
+      // Slight portal shyness when free-roaming so it doesn't wander into 0° by accident
+      let shyYaw = 0;
+      const distPortal = angularDistance(0, 0, sp.yaw, sp.pitch);
+      if (distPortal < PORTAL_RADIUS_DEG + 18) {
+        const fromPortal = shortestAngleDiff(0, sp.yaw) || 1;
+        shyYaw = Math.sign(fromPortal) * 24;
       }
 
-      if (sp.panicTimer > 0) {
-        // Panicking — fast darting with mild damping
-        sp.panicTimer = Math.max(0, sp.panicTimer - safeDt);
-        sp.state = 'panic';
-        sp.vyaw *= Math.exp(-safeDt * 1.35);
-        sp.vpitch *= Math.exp(-safeDt * 1.8);
-        // Gentle pull back toward comfortable pitch band
-        sp.vpitch += -sp.pitch * 0.7 * safeDt;
-      } else if (aimDist < cfg.herdRadius) {
-        // Calm herding — smooth, predictable push away from reticle!
-        sp.state = this.inTrapZone ? 'trapped' : 'herded';
+      const blend = 1 - Math.exp(-safeDt * 3.2);
+      sp.vyaw += (desiredVyaw + shyYaw - sp.vyaw) * blend;
+      sp.vpitch += (desiredVpitch - sp.vpitch) * blend;
 
-        let awayYaw = aimToSpiritYaw;
-        let awayPitch = aimToSpiritPitch;
-        const mag = Math.hypot(awayYaw, awayPitch);
-        if (mag < 0.8) {
-          awayYaw = sp.vyaw >= 0 ? 1 : -1;
-          awayPitch = 0;
-        } else {
-          awayYaw /= mag;
-          awayPitch /= mag;
-        }
-
-        const proximityFactor = clamp(1 - aimDist / cfg.herdRadius, 0.18, 1.0);
-        const targetSpeed = effectiveMaxSpeed * (0.45 + proximityFactor * 0.58);
-        const desiredVyaw = awayYaw * targetSpeed;
-        // Blend subtle vertical centering toward horizon (pitch 0) so herding into the trap feels intuitive
-        const desiredVpitch = awayPitch * targetSpeed * 0.55 - sp.pitch * 0.45;
-
-        const blend = 1 - Math.exp(-safeDt * 6.5);
-        sp.vyaw += (desiredVyaw - sp.vyaw) * blend;
-        sp.vpitch += (desiredVpitch - sp.vpitch) * blend;
-      } else {
-        // Idle wandering
-        sp.state = this.inTrapZone ? 'trapped' : 'idle';
-        const wanderVyaw = Math.sin(sp.wanderPhase) * (effectiveMaxSpeed * 0.24);
-        const wanderVpitch = Math.cos(sp.wanderPhase * 1.37) * 9 - sp.pitch * 0.35;
-
-        // Slight trap shyness when wandering near the trap un-herded
-        let shyYaw = 0;
-        let shyPitch = 0;
-        const trapDist = angularDistance(0, 0, sp.yaw, sp.pitch);
-        if (trapDist > cfg.trapRadius * 0.65 && trapDist < cfg.trapRadius + 16) {
-          const fromTrapYaw = shortestAngleDiff(0, sp.yaw);
-          const fromTrapPitch = sp.pitch;
-          const m = Math.max(1, Math.hypot(fromTrapYaw, fromTrapPitch));
-          shyYaw = (fromTrapYaw / m) * 14;
-          shyPitch = (fromTrapPitch / m) * 8;
-        }
-
-        const blend = 1 - Math.exp(-safeDt * 2.5);
-        sp.vyaw += (wanderVyaw + shyYaw - sp.vyaw) * blend;
-        sp.vpitch += (wanderVpitch + shyPitch - sp.vpitch) * blend;
-      }
-
-      // Gentle magnetic damping inside trap zone so player gets a fair moment to press Proton Beam
-      if (this.inTrapZone && sp.panicTimer <= 0) {
-        sp.vyaw *= Math.exp(-safeDt * 1.6);
-        sp.vpitch *= Math.exp(-safeDt * 1.6);
-      }
-
-      // Integrate position
       sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
-      sp.pitch += sp.vpitch * safeDt;
-
-      // Soft bounce on vertical pitch limits (-32°..+32°)
-      if (sp.pitch > 32) {
-        sp.pitch = 32;
-        sp.vpitch = -Math.abs(sp.vpitch) * 0.7;
-      } else if (sp.pitch < -32) {
-        sp.pitch = -32;
-        sp.vpitch = Math.abs(sp.vpitch) * 0.7;
-      }
-
-      // Check collisions against placed light barriers
-      const bounceEvent = this._resolveBarrierCollisions(prevYaw);
-      if (bounceEvent) {
-        events.push(bounceEvent);
-      }
+      sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -28, 28);
     }
 
-    // Update trap zone state after movement
-    const distToTrapAfter = angularDistance(0, 0, sp.yaw, sp.pitch);
-    this.inTrapZone = distToTrapAfter <= cfg.trapRadius;
-    if (this.inTrapZone && sp.state !== 'capturing' && sp.state !== 'panic') {
-      sp.state = 'trapped';
-    }
-
-    // Spawn gentle spirit trail particles
+    // Spirit trail particles
     this._trailTimer -= safeDt;
     if (this._trailTimer <= 0) {
-      this._trailTimer = sp.state === 'panic' ? 0.03 : 0.065;
+      this._trailTimer = sp.state === 'hyper' ? 0.045 : 0.08;
       const trailColor =
-        sp.state === 'panic'
-          ? '#fb7185'
-          : sp.state === 'trapped' || sp.state === 'capturing'
-          ? '#34d399'
-          : sp.state === 'herded'
+        sp.state === 'towed' || sp.state === 'frostable'
+          ? '#38bdf8'
+          : sp.state === 'calming'
           ? '#fbbf24'
-          : '#38bdf8';
+          : '#fb7185';
       this._spawnParticle({
-        yaw: sp.yaw + (Math.random() - 0.5) * 2.2,
-        pitch: sp.pitch + (Math.random() - 0.5) * 2.2,
-        vyaw: -sp.vyaw * 0.12 + (Math.random() - 0.5) * 6,
-        vpitch: -sp.vpitch * 0.12 + (Math.random() - 0.5) * 6,
+        yaw: sp.yaw + (Math.random() - 0.5) * 2,
+        pitch: sp.pitch + (Math.random() - 0.5) * 2,
+        vyaw: -sp.vyaw * 0.12 + (Math.random() - 0.5) * 5,
+        vpitch: -sp.vpitch * 0.12 + (Math.random() - 0.5) * 5,
         life: 0.35 + Math.random() * 0.25,
         color: trailColor,
-        size: 2.0 + Math.random() * 2.2,
+        size: 2.0 + Math.random() * 2.0,
       });
     }
 
     return events;
   }
 
-  _resolveBarrierCollisions(prevYaw) {
-    const sp = this.spirit;
-    const barrierHalfThickness = 3.6;
-
-    for (const barrier of this.barriers) {
-      const dPrev = shortestAngleDiff(barrier.yaw, prevYaw);
-      const dCurr = shortestAngleDiff(barrier.yaw, sp.yaw);
-
-      // Ignore barriers far away on opposite side of sphere
-      if (Math.abs(dPrev) > 45 && Math.abs(dCurr) > 45) continue;
-
-      const crossed = dPrev * dCurr <= 0 && Math.abs(dPrev - dCurr) < 40;
-      const grazingInward = Math.abs(dCurr) < barrierHalfThickness && dCurr * sp.vyaw < 0;
-
-      if (crossed || grazingInward) {
-        const bounceSide = dPrev >= 0 ? 1 : -1;
-        sp.yaw = wrapAngle360(barrier.yaw + bounceSide * (barrierHalfThickness + 0.6));
-
-        const minBounce = 26;
-        const nextSpeed = Math.max(minBounce, Math.abs(sp.vyaw) * 0.92);
-        sp.vyaw = bounceSide * nextSpeed;
-
-        // Slight inward pitch leveling on bounce to make funneling toward trap feel crisp
-        sp.vpitch *= 0.85;
-        barrier.hitFlash = 1.0;
-        this.stats.bounces += 1;
-        this.screenShake = Math.max(this.screenShake, 0.22);
-
-        for (let i = 0; i < 12; i++) {
-          this._spawnParticle({
-            yaw: barrier.yaw + bounceSide * 1.5,
-            pitch: sp.pitch + (Math.random() - 0.5) * 6,
-            vyaw: bounceSide * (18 + Math.random() * 38),
-            vpitch: (Math.random() - 0.5) * 42,
-            life: 0.32 + Math.random() * 0.25,
-            color: i % 2 === 0 ? '#fde047' : '#ffffff',
-            size: 2.4 + Math.random() * 2.2,
-          });
-        }
-
-        return { type: 'barrier_bounce', barrierId: barrier.id };
-      }
-    }
-    return null;
-  }
-
   _spawnParticle({ yaw, pitch, vyaw, vpitch, life, color, size, gravity = 0 }) {
-    if (this.particles.length > 160) {
+    if (this.particles.length > 180) {
       this.particles.shift();
     }
     this.particles.push({
@@ -660,21 +623,24 @@ export class SpiritGame {
     }
   }
 
-  /**
-   * Returns a read-only snapshot suitable for rendering or network sync.
-   */
   getState() {
     return {
       status: this.status,
-      phase: this.phase,
-      totalPhases: this.config.totalPhases,
-      captureProgress: this.captureProgress,
+      stage: this.stage,
+      totalStages: this.config.totalStages,
+      portalCharges: this.portalCharges,
+      rowdiness: this.rowdiness,
+      frostRemaining: this.frostRemaining,
+      frostMax: this.frostMax,
+      frostRatio: this.frostMax > 0 ? clamp(this.frostRemaining / this.frostMax, 0, 1) : 0,
+      canLockFrost: this.canLockFrost(),
       beamLocked: this.beamLocked,
       beamTension: this.beamTension,
-      inTrapZone: this.inTrapZone,
+      dartCooldown: this.dartCooldown,
       screenShake: this.screenShake,
       spirit: { ...this.spirit },
-      barriers: this.barriers.map((b) => ({ ...b })),
+      darts: this.darts.map((d) => ({ ...d })),
+      obstacles: this.obstacles.map((o) => ({ ...o })),
       particles: this.particles,
       stats: { ...this.stats },
       config: { ...this.config },
