@@ -1,25 +1,44 @@
 /**
- * SpiritGame — Pure 360° game physics & 4-step state machine for "Fånga Swish-anden" (Fas 1b).
- * Stage rhythm: STEALTH -> HUNT -> TOW_BALANCE -> PORTAL
- * Strictly decoupled from DOM, sensors, audio, and Canvas rendering.
+ * SpiritGame — Pure 2-act game physics & state machine for "Fånga Swish-anden" (Fas 1c).
+ *
+ * Act 1: 360° AR/2D stealth tracking with pedometer distance (startDistance 4.5 m -> < 0.8 m),
+ *        shake spook backoff (+1.2 m above shakeLimit), and "🌀 Sug in i mobilen" (~2 s vortex).
+ * Act 2: "Jul-OS" smartphone-in-smartphone chase across Hemskärm + 4 modular apps
+ *        (Bilder -> Meddelanden -> Inställningar -> Swish-final) with Glöggpilar (hitsToCapture: 7).
+ *
+ * Strictly decoupled from DOM, sensors, audio, and Canvas rendering (safe to import in Node CLI).
  */
 
 export const DEFAULT_CONFIG = Object.freeze({
-  totalStages: 3,
-  gyroSmoothing: 0.55,    // 1€ filter smoothing (0.1..1.0)
-  stealthLockTime: 0.8,   // seconds of calm aim near shadow to reveal spirit
-  dartSpeed: 4.0,         // 1/s -> 0.25s flight time at 4.0
-  calmPerHit: 32,         // % rowdiness reduced per glöggpil hit
-  tensionSweetMin: 10,    // min degrees ahead of spirit for Sweet Spot
-  tensionSweetMax: 22,    // max degrees ahead of spirit for Sweet Spot
-  pullResistance: 0.65,   // lateral tug & tow resistance (0.2..1.2)
-  frostDuration: 14,      // seconds before frost bubble thaws
-  obstacleCount: 5,       // heat obstacles between spirit and portal
+  startDistance: 4.5,   // m initial distance to spirit in Act 1
+  stepSize: 0.65,       // m closer per calm step toward spirit
+  shakeLimit: 14,       // m/s² shake threshold that spooks spirit (~1.2 m back)
+  suckDuration: 2.0,    // s hold duration to suck spirit into phone (< 0.8 m)
+  hitsToCapture: 7,     // total glöggpil hits in Act 2 to drain rowdiness 100% -> 0%
+  dartSpeed: 4.0,       // 1/s glöggpil flight speed (~0.25 s flight time at 4.0)
 });
 
-export const PORTAL_RADIUS_DEG = 16;
-export const FROST_UNLOCK_THRESHOLD = 30; // rowdiness < 30% unlocks Rimfroststråle
-export const DART_COOLDOWN_SEC = 0.32;
+export const CAPTURE_DISTANCE_M = 0.8;
+export const SPOOK_BACKOFF_M = 1.2;
+export const DART_COOLDOWN_SEC = 0.26;
+export const STEP_COOLDOWN_SEC = 0.26;
+export const ALIGN_CONE_DEG = 40;
+
+export const APP_ORDER = Object.freeze(['photos', 'messages', 'settings']);
+
+const HOME_ICON_ANCHORS = Object.freeze({
+  photos: { x: 0.28, y: 0.36 },
+  messages: { x: 0.72, y: 0.36 },
+  settings: { x: 0.28, y: 0.60 },
+  swish: { x: 0.72, y: 0.60 },
+});
+
+const HOME_TEASE_NOTIFS = [
+  { icon: '👻', title: 'Swish-anden · nyss', body: 'Haha! Lycka till att träffa mig bland dina appar!' },
+  { icon: '🍷', title: 'Glögg-varning', body: 'Swish-anden försöker beställa 40 kg skumtomtar!' },
+  { icon: '🎅', title: 'Nisse-larm', body: 'Skjut en glöggpil på anden så den tvingas in i en app!' },
+  { icon: '📱', title: 'Jul-OS Säkerhet', body: 'Okänd julklappsande skuttar runt på hemskärmen!' },
+];
 
 export function wrapAngle360(deg) {
   return ((deg % 360) + 360) % 360;
@@ -51,27 +70,41 @@ export class SpiritGame {
   }
 
   setConfig(partial) {
+    const prevStart = this.config.startDistance;
     const next = { ...this.config };
-    if (partial.totalStages !== undefined) next.totalStages = clamp(Math.round(Number(partial.totalStages)), 1, 5);
-    if (partial.gyroSmoothing !== undefined) next.gyroSmoothing = clamp(Number(partial.gyroSmoothing), 0.1, 1.0);
-    if (partial.stealthLockTime !== undefined) next.stealthLockTime = clamp(Number(partial.stealthLockTime), 0.4, 2.0);
-    if (partial.dartSpeed !== undefined) next.dartSpeed = clamp(Number(partial.dartSpeed), 2.0, 8.0);
-    if (partial.calmPerHit !== undefined) next.calmPerHit = clamp(Number(partial.calmPerHit), 15, 50);
-    if (partial.tensionSweetMin !== undefined) next.tensionSweetMin = clamp(Number(partial.tensionSweetMin), 5, 18);
-    if (partial.tensionSweetMax !== undefined) next.tensionSweetMax = clamp(Number(partial.tensionSweetMax), 14, 34);
-    if (next.tensionSweetMax <= next.tensionSweetMin + 4) {
-      next.tensionSweetMax = Math.min(34, next.tensionSweetMin + 4);
+    if (partial.startDistance !== undefined) {
+      next.startDistance = clamp(Number(partial.startDistance), 1.5, 9.0);
     }
-    if (partial.pullResistance !== undefined) next.pullResistance = clamp(Number(partial.pullResistance), 0.2, 1.2);
-    if (partial.frostDuration !== undefined) next.frostDuration = clamp(Number(partial.frostDuration), 6, 25);
-    if (partial.obstacleCount !== undefined) next.obstacleCount = clamp(Math.round(Number(partial.obstacleCount)), 2, 10);
+    if (partial.stepSize !== undefined) {
+      next.stepSize = clamp(Number(partial.stepSize), 0.25, 1.5);
+    }
+    if (partial.shakeLimit !== undefined) {
+      next.shakeLimit = clamp(Number(partial.shakeLimit), 6, 30);
+    }
+    if (partial.suckDuration !== undefined) {
+      next.suckDuration = clamp(Number(partial.suckDuration), 0.8, 4.5);
+    }
+    if (partial.hitsToCapture !== undefined) {
+      next.hitsToCapture = clamp(Math.round(Number(partial.hitsToCapture)), 4, 12);
+    }
+    if (partial.dartSpeed !== undefined) {
+      next.dartSpeed = clamp(Number(partial.dartSpeed), 2.0, 8.0);
+    }
     this.config = next;
 
-    if (this.stage > this.config.totalStages && this.status === 'playing') {
-      this.stage = this.config.totalStages;
+    // Live-adjust Act 1 distance proportionally if still at initial start distance
+    if (
+      this.act === 1 &&
+      partial.startDistance !== undefined &&
+      this.stats.stepsAct1 === 0 &&
+      Math.abs(this.distance - prevStart) < 0.05
+    ) {
+      this.distance = next.startDistance;
     }
-    if (this.status === 'playing' && partial.obstacleCount !== undefined) {
-      this._spawnObstaclesForStage(this.stage);
+
+    // Recompute Act 2 remaining quotas cleanly if hitsToCapture slider changes live
+    if (this.act === 2 && partial.hitsToCapture !== undefined) {
+      this._rebalanceAct2Quotas();
     }
   }
 
@@ -80,72 +113,93 @@ export class SpiritGame {
   }
 
   reset(initialMode = '2d') {
-    this.status = 'idle'; // 'idle' | 'playing' | 'victory'
-    this.stage = 1;
-    this.stagePhase = 'STEALTH'; // 'STEALTH' | 'HUNT' | 'TOW_BALANCE' | 'PORTAL'
-    this.portalCharges = 0; // 0..totalStages
-    this.rowdiness = 100; // 0..100%
-    this.frostRemaining = 0;
-    this.frostMax = this.config.frostDuration;
+    this.status = 'idle'; // 'idle' | 'playing' | 'swish_vortex' | 'victory'
+    this.act = 1; // 1 | 2
 
-    // Stealth state
-    this.stealthLockProgress = 0; // 0..1
-    this.stealthCalm = true;
-    this.stealthInRange = false;
-    this._stealthSpookCooldown = 0;
-
-    // Hunt arc & pause state
-    this._huntCycleTimer = 0;
-    this.huntSlowWindow = false;
-
-    // Tow & 3-zone balance state
-    this.beamLocked = false;
-    this.beamTension = 0; // 0..1
-    this.tensionZone = 'sweet'; // 'slack' | 'sweet' | 'over'
-    this.stretchDist = 0;
-    this.balanceOffset = 0; // -1..+1
-    this.balancePhase = 0;
-    this.overstrainTimer = 0;
-    this._prevAimYaw = 0;
-
-    this.dartCooldown = 0;
-    this.screenShake = 0;
-
-    this.darts = [];
-    this.obstacles = [];
-    this.particles = [];
+    // Act 1 state
+    this.distance = this.config.startDistance;
+    this.isFacingSpirit = false;
+    this.suckProgress = 0; // 0..1
+    this.isSucking = false;
+    this.stepBob = 0; // 0..1 visual camera footstep bob
+    this._stepCooldown = 0;
+    this._spookCooldown = 0;
 
     this.spirit = {
-      yaw: 110,
-      pitch: 4,
+      yaw: 48,
+      pitch: 2,
       vyaw: 0,
       vpitch: 0,
-      state: 'stealth', // 'stealth' | 'hyper' | 'calming' | 'frostable' | 'towed' | 'captured'
       wanderPhase: Math.random() * Math.PI * 2,
-      wobblePhase: 0,
-      wobbleTimer: 0,
-      scale: 1,
+      scale: this._distanceToScale(this.config.startDistance),
+      spookTimer: 0,
       hitFlash: 0,
     };
+    this.particles3D = [];
+
+    // Act 2 ("Jul-OS") state
+    this.rowdiness = 100; // 100% -> 0%
+    this.act2Hits = 0;
+    this.activeAppId = null; // null = Hemskärm, or 'photos' | 'messages' | 'settings' | 'swish'
+    this.currentStageIdx = 0; // 0=photos, 1=messages, 2=settings, 3=swish
+    this.quotas = this._buildQuotas(this.config.hitsToCapture);
+    this.apps = this._createInitialApps(this.quotas);
+
+    this.homeSpirit = {
+      x: 0.5,
+      y: 0.42,
+      vx: 0,
+      vy: 0,
+      wanderPhase: 0,
+      pauseTimer: 0,
+      loose: false, // true when player must shoot spirit on Hemskärm
+      escapingToAppId: null, // non-null during visible dash into target app icon
+      escapeTimer: 0,
+      escapeDuration: 0.95,
+      fromX: 0.5,
+      fromY: 0.42,
+      toX: 0.28,
+      toY: 0.36,
+      hitFlash: 0,
+      visible: true,
+    };
+
+    this.dartCooldown = 0;
+    this.screenDarts = [];
+    this.particles2D = [];
+    this.screenShake = 0;
+
+    this._notifTimer = 2.4;
+    this._notifCursor = 0;
+    this._swishVortexTimer = 0;
 
     this._modesSeen = new Set();
     if (initialMode) this._modesSeen.add(initialMode);
 
     this.stats = {
       elapsedSec: 0,
+      stepsAct1: 0,
       dartsFired: 0,
       dartHits: 0,
-      meltCount: 0,
+      spookCount: 0,
       modeLabel: initialMode === 'ar' ? 'AR' : '2D',
     };
 
+    this._pendingEvents = [];
     this._trailTimer = 0;
   }
 
   start(mode = '2d') {
     this.reset(mode);
     this.status = 'playing';
-    this._spawnStage(1);
+    this.act = 1;
+    this.distance = this.config.startDistance;
+
+    // Spawn spirit 36°–56° to left or right so player turns toward green radar/edge arrow first
+    const side = Math.random() < 0.5 ? 1 : -1;
+    this.spirit.yaw = wrapAngle360(side * (36 + Math.random() * 20));
+    this.spirit.pitch = (Math.random() - 0.5) * 10;
+    this.spirit.scale = this._distanceToScale(this.distance);
   }
 
   recordMode(mode) {
@@ -160,166 +214,213 @@ export class SpiritGame {
     }
   }
 
-  _spawnStage(stageNum) {
-    this.stage = stageNum;
-    this.stagePhase = 'STEALTH';
-    this.rowdiness = 100;
-    this.frostRemaining = 0;
-    this.beamLocked = false;
-    this.beamTension = 0;
-    this.tensionZone = 'sweet';
-    this.balanceOffset = 0;
-    this.overstrainTimer = 0;
-    this.stealthLockProgress = 0;
-    this.stealthCalm = true;
-    this.stealthInRange = false;
-    this._stealthSpookCooldown = 0;
-    this._huntCycleTimer = 0;
-    this.huntSlowWindow = false;
-    this.darts = [];
-
-    // Spawn spirit 85°–135° away from portal (0°)
-    const side = Math.random() < 0.5 ? 1 : -1;
-    const dist = 85 + Math.random() * 50;
-    this.spirit.yaw = wrapAngle360(side * dist);
-    this.spirit.pitch = (Math.random() - 0.5) * 16;
-    this.spirit.vyaw = -side * 6;
-    this.spirit.vpitch = 0;
-    this.spirit.state = 'stealth';
-    this.spirit.scale = 1;
-    this.spirit.hitFlash = 0;
-    this.spirit.wobbleTimer = 0;
-
-    this._spawnObstaclesForStage(stageNum, side);
-  }
-
-  _spawnObstaclesForStage(stageNum, preferredSide = null) {
-    const count = this.config.obstacleCount;
-    const side = preferredSide || (shortestAngleDiff(0, this.spirit.yaw) >= 0 ? 1 : -1);
-    const obstacles = [];
-
-    const minYaw = 24;
-    const maxYaw = 105;
-    const isTighter = stageNum >= 3;
-
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0.5 : i / (count - 1);
-      const yawDist = minYaw + t * (maxYaw - minYaw) + (Math.random() - 0.5) * 6;
-      const yaw = wrapAngle360(side * yawDist);
-      const zigZag = i % 2 === 0 ? 1 : -1;
-      const pitchSpread = isTighter ? 11 : 15;
-      const pitch = clamp(zigZag * (6 + Math.random() * pitchSpread), -24, 24);
-      const radius = isTighter ? 9.5 : 8.2;
-
-      obstacles.push({
-        id: this._nextId++,
-        baseYaw: yaw,
-        basePitch: pitch,
-        yaw,
-        pitch,
-        radius,
-        moveAmpYaw: stageNum >= 2 ? (stageNum >= 3 ? 6.5 : 4.5) : 0,
-        moveAmpPitch: stageNum >= 2 ? (stageNum >= 3 ? 8.5 : 6.0) : 0,
-        moveSpeed: stageNum >= 2 ? (stageNum >= 3 ? 1.55 : 1.05) + Math.random() * 0.4 : 0,
-        phase: Math.random() * Math.PI * 2,
-        meltFlash: 0,
-      });
-    }
-
-    this.obstacles = obstacles;
-  }
-
-  canLockFrost() {
-    return (
-      this.status === 'playing' &&
-      this.stagePhase !== 'STEALTH' &&
-      this.rowdiness < FROST_UNLOCK_THRESHOLD
-    );
+  canSuckInAct1() {
+    return this.status === 'playing' && this.act === 1 && this.distance < CAPTURE_DISTANCE_M;
   }
 
   /**
-   * Fires a Glöggpil projectile toward (aimYaw, aimPitch) with ~0.25s flight time.
+   * Registers one calm sneaky footstep in Act 1 (from DeviceMotion pedometer or 2D fallback button).
    */
-  fireDart(aimYaw, aimPitch) {
-    if (this.status !== 'playing') return { ok: false, reason: 'not_playing' };
-    if (this.stagePhase === 'STEALTH') return { ok: false, reason: 'stealth' };
-    if (this.dartCooldown > 0) return { ok: false, reason: 'cooldown' };
+  takeStep(aimYaw, aimPitch) {
+    if (this.status !== 'playing' || this.act !== 1) {
+      return { ok: false, reason: 'not_act1' };
+    }
+    if (this.isSucking) {
+      return { ok: false, reason: 'sucking' };
+    }
+    if (this._stepCooldown > 0) {
+      return { ok: false, reason: 'cooldown' };
+    }
+
+    this._stepCooldown = STEP_COOLDOWN_SEC;
+
+    const distDeg = angularDistance(
+      wrapAngle360(aimYaw),
+      clamp(aimPitch, -35, 35),
+      this.spirit.yaw,
+      this.spirit.pitch
+    );
+
+    if (distDeg > ALIGN_CONE_DEG + 18) {
+      this._pendingEvents.push({
+        type: 'step_misaligned',
+        degAway: Math.round(distDeg),
+      });
+      return { ok: false, reason: 'misaligned', degAway: Math.round(distDeg) };
+    }
+
+    // Full step inside green cone (<= 40°), slightly angled step in outer fringe (40°..58°)
+    const factor = distDeg <= ALIGN_CONE_DEG ? 1.0 : 0.65;
+    this.stats.stepsAct1 += 1;
+    this.stepBob = 1.0;
+    this.distance = Math.max(0.25, this.distance - this.config.stepSize * factor);
+    this.spirit.scale = this._distanceToScale(this.distance);
+
+    const readyToSuck = this.distance < CAPTURE_DISTANCE_M;
+    this._pendingEvents.push({
+      type: 'step_taken',
+      distance: this.distance,
+      steps: this.stats.stepsAct1,
+      readyToSuck,
+    });
+
+    return { ok: true, distance: this.distance, readyToSuck };
+  }
+
+  /**
+   * Transitions from Act 1 into Act 2 ("Jul-OS"). Can be triggered by completing suction
+   * or directly via Trim-panel "⏭ Hoppa till Akt 2".
+   */
+  enterAct2(skipped = false) {
+    if (this.status === 'idle') {
+      this.status = 'playing';
+    }
+    this.act = 2;
+    this.isSucking = false;
+    this.suckProgress = 0;
+    this.rowdiness = 100;
+    this.act2Hits = 0;
+    this.activeAppId = null;
+    this.currentStageIdx = 0;
+
+    this.quotas = this._buildQuotas(this.config.hitsToCapture);
+    this.apps = this._createInitialApps(this.quotas);
+    this.screenDarts = [];
+    this.particles2D = [];
+
+    // Start on Jul-OS Hemskärm with spirit loose and darting between icons!
+    this.homeSpirit.x = 0.5;
+    this.homeSpirit.y = 0.44;
+    this.homeSpirit.vx = 0;
+    this.homeSpirit.vy = 0;
+    this.homeSpirit.loose = true;
+    this.homeSpirit.escapingToAppId = null;
+    this.homeSpirit.visible = true;
+    this.homeSpirit.hitFlash = 0;
+
+    this._notifTimer = 0.65;
+    this.screenShake = skipped ? 0.15 : 0.45;
+
+    this._pendingEvents.push({
+      type: 'entered_act2',
+      skipped,
+    });
+  }
+
+  skipToAct2() {
+    this.enterAct2(true);
+  }
+
+  /**
+   * Opens one of the 4 modular apps from the Jul-OS Home screen.
+   */
+  openApp(appId) {
+    if (this.status !== 'playing' || this.act !== 2 || this.activeAppId !== null) {
+      return { ok: false, reason: 'busy' };
+    }
+    const app = this.apps[appId];
+    if (!app) return { ok: false, reason: 'unknown_app' };
+
+    if (app.cleared) {
+      return { ok: false, reason: 'already_cleared' };
+    }
+    if (!app.unlocked) {
+      return { ok: false, reason: 'locked_swish' };
+    }
+    if (this.homeSpirit.loose || this.homeSpirit.escapingToAppId) {
+      return { ok: false, reason: 'spirit_on_home' };
+    }
+    if (!app.hasSpirit) {
+      return { ok: false, reason: 'spirit_elsewhere' };
+    }
+
+    this.activeAppId = appId;
+    app.badge = 0;
+    this.screenDarts = [];
+    this._pendingEvents.push({
+      type: 'app_opened',
+      appId,
+      requiredHits: app.maxHits,
+    });
+    return { ok: true, appId, requiredHits: app.maxHits };
+  }
+
+  /**
+   * Fires a 2D Glöggpil in Act 2 ("Jul-OS") toward normalized viewport coordinates (0..1, 0..1).
+   */
+  fireScreenDart(normX, normY) {
+    if (this.status !== 'playing' || this.act !== 2) {
+      return { ok: false, reason: 'not_act2' };
+    }
+    if (this.dartCooldown > 0) {
+      return { ok: false, reason: 'cooldown' };
+    }
 
     this.dartCooldown = DART_COOLDOWN_SEC;
     this.stats.dartsFired += 1;
 
-    this.darts.push({
+    this.screenDarts.push({
       id: this._nextId++,
-      targetYaw: wrapAngle360(aimYaw),
-      targetPitch: clamp(aimPitch, -35, 35),
+      startX: 0.5,
+      startY: 0.91,
+      targetX: clamp(normX, 0.04, 0.96),
+      targetY: clamp(normY, 0.08, 0.88),
       progress: 0,
-      hitChecked: false,
+      resolved: false,
     });
 
     return { ok: true };
   }
 
-  engageFrostBeam() {
-    if (this.status !== 'playing') return { ok: false, reason: 'not_playing' };
-    if (this.stagePhase === 'STEALTH') return { ok: false, reason: 'stealth' };
-    if (this.rowdiness >= FROST_UNLOCK_THRESHOLD && this.frostRemaining <= 0) {
-      return { ok: false, reason: 'too_rowdy' };
-    }
-    if (!this.beamLocked) {
-      this.beamLocked = true;
-      this.stagePhase = 'TOW_BALANCE';
-      this.overstrainTimer = 0;
-      this.balanceOffset = 0;
-      const stageDurationScale = this.stage >= 3 ? 0.78 : this.stage === 2 ? 0.9 : 1.0;
-      this.frostMax = this.config.frostDuration * stageDurationScale;
-      if (this.frostRemaining <= 0.5) {
-        this.frostRemaining = this.frostMax;
-      }
-      return { ok: true };
-    }
-    return { ok: true };
-  }
-
-  releaseFrostBeam() {
-    if (this.beamLocked) {
-      this.beamLocked = false;
-      this.beamTension = 0;
-      this.tensionZone = 'sweet';
-      this.balanceOffset = 0;
-      this.overstrainTimer = 0;
-      if (this.stagePhase === 'TOW_BALANCE') {
-        this.stagePhase = 'HUNT';
-      }
-      return true;
-    }
-    return false;
-  }
-
   /**
-   * Advances simulation by `dt` seconds.
+   * Advances Act 1 or Act 2 simulation by `dt` seconds.
    * @param {number} dt
-   * @param {{ aimYaw: number, aimPitch: number, angularSpeed: number, beamActive: boolean }} input
+   * @param {object} input
+   * @param {number} [input.aimYaw]
+   * @param {number} [input.aimPitch]
+   * @param {number} [input.angularSpeed]
+   * @param {number} [input.maxAccel]
+   * @param {number} [input.steps]
+   * @param {boolean} [input.suckActive]
+   * @param {(x: number, y: number, activeAppId: string) => object} [input.resolveAppDart]
    */
-  update(dt, input) {
+  update(dt, input = {}) {
     const safeDt = Math.max(0.001, Math.min(0.05, dt));
-    const events = [];
+    const events = this._pendingEvents.splice(0, this._pendingEvents.length);
 
-    this._updateParticles(safeDt);
-    // Short, distinct punchy screen shake decay
-    this.screenShake = Math.max(0, this.screenShake - safeDt * 7.5);
+    this.screenShake = Math.max(0, this.screenShake - safeDt * 5.2);
     this.dartCooldown = Math.max(0, this.dartCooldown - safeDt);
-    this._stealthSpookCooldown = Math.max(0, this._stealthSpookCooldown - safeDt);
+    this._stepCooldown = Math.max(0, this._stepCooldown - safeDt);
+    this._spookCooldown = Math.max(0, this._spookCooldown - safeDt);
+    this.stepBob = Math.max(0, this.stepBob - safeDt * 3.6);
 
-    for (const obs of this.obstacles) {
-      obs.meltFlash = Math.max(0, obs.meltFlash - safeDt * 2.5);
-    }
+    this._updateParticles3D(safeDt);
+    this._updateParticles2D(safeDt);
 
-    if (this.status === 'victory') {
-      this.spirit.yaw = wrapAngle360(
-        this.spirit.yaw + shortestAngleDiff(this.spirit.yaw, 0) * Math.min(1, safeDt * 8)
-      );
-      this.spirit.pitch += (0 - this.spirit.pitch) * Math.min(1, safeDt * 8);
-      this.spirit.scale = Math.max(0, this.spirit.scale - safeDt * 2.2);
+    if (this.status === 'swish_vortex') {
+      this._swishVortexTimer -= safeDt;
+      // Spawn continuous celebratory emerald swirl + confetti particles
+      if (Math.random() < 0.75) {
+        const ang = Math.random() * Math.PI * 2;
+        const colors = ['#34d399', '#10b981', '#fde047', '#38bdf8', '#fb7185', '#ffffff'];
+        this._spawnParticle2D({
+          x: 0.5 + (Math.random() - 0.5) * 0.16,
+          y: 0.48 + (Math.random() - 0.5) * 0.12,
+          vx: Math.cos(ang) * (0.35 + Math.random() * 0.55),
+          vy: Math.sin(ang) * (0.35 + Math.random() * 0.55) - 0.22,
+          life: 0.9 + Math.random() * 0.7,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          size: 4 + Math.random() * 4,
+          gravity: 0.65,
+        });
+      }
+      if (this._swishVortexTimer <= 0) {
+        this.status = 'victory';
+        events.push({
+          type: 'victory',
+          stats: { ...this.stats },
+        });
+      }
       return events;
     }
 
@@ -329,441 +430,577 @@ export class SpiritGame {
 
     this.stats.elapsedSec += safeDt;
 
-    const aimYaw = wrapAngle360(input.aimYaw || 0);
-    const aimPitch = clamp(input.aimPitch || 0, -35, 35);
-    const angularSpeed = Math.max(0, input.angularSpeed || 0);
-    const beamActive = Boolean(input.beamActive);
-    const aimDeltaYaw = shortestAngleDiff(this._prevAimYaw, aimYaw);
-    this._prevAimYaw = aimYaw;
-
-    const sp = this.spirit;
-    const cfg = this.config;
-
-    // Crisp ~60ms hit flash & wobble decay
-    sp.hitFlash = Math.max(0, sp.hitFlash - safeDt * 15.0);
-    sp.wobbleTimer = Math.max(0, sp.wobbleTimer - safeDt);
-    sp.wobblePhase += safeDt * 14.0;
-
-    // 1. Update moving heat obstacles (Stage 2 & 3)
-    for (const obs of this.obstacles) {
-      if (obs.moveSpeed > 0) {
-        obs.phase += obs.moveSpeed * safeDt;
-        obs.yaw = wrapAngle360(obs.baseYaw + Math.sin(obs.phase) * obs.moveAmpYaw);
-        obs.pitch = clamp(obs.basePitch + Math.cos(obs.phase * 1.25) * obs.moveAmpPitch, -28, 28);
-      }
-    }
-
-    // 2. Update Glöggpil projectiles
-    for (let i = this.darts.length - 1; i >= 0; i--) {
-      const d = this.darts[i];
-      d.progress += cfg.dartSpeed * safeDt;
-
-      if (!d.hitChecked && d.progress >= 0.85) {
-        const hitDist = angularDistance(d.targetYaw, d.targetPitch, sp.yaw, sp.pitch);
-        if (hitDist <= 12.5) {
-          d.hitChecked = true;
-          this.darts.splice(i, 1);
-
-          this.stats.dartHits += 1;
-          this.rowdiness = Math.max(0, this.rowdiness - cfg.calmPerHit);
-          sp.hitFlash = 1.0;
-          sp.wobbleTimer = 0.55;
-          this.screenShake = Math.max(this.screenShake, 0.24);
-
-          // Spice puff particles
-          for (let p = 0; p < 18; p++) {
-            const ang = Math.random() * Math.PI * 2;
-            const spd = 20 + Math.random() * 48;
-            this._spawnParticle({
-              yaw: sp.yaw,
-              pitch: sp.pitch,
-              vyaw: Math.cos(ang) * spd,
-              vpitch: Math.sin(ang) * spd * 0.7,
-              life: 0.35 + Math.random() * 0.3,
-              color: p % 3 === 0 ? '#fb7185' : p % 3 === 1 ? '#fbbf24' : '#f97316',
-              size: 2.8 + Math.random() * 2.5,
-            });
-          }
-
-          events.push({
-            type: 'dart_hit',
-            rowdiness: this.rowdiness,
-            frostUnlocked: this.rowdiness < FROST_UNLOCK_THRESHOLD,
-          });
-          continue;
-        }
-      }
-
-      if (d.progress >= 1.0) {
-        const missDist = angularDistance(d.targetYaw, d.targetPitch, sp.yaw, sp.pitch);
-        if (missDist <= 24) {
-          // Near miss ("Swoosh") -> slight sideways flinch
-          const awayYaw = shortestAngleDiff(d.targetYaw, sp.yaw) || 1;
-          sp.vyaw += Math.sign(awayYaw) * 24;
-          events.push({ type: 'dart_swoosh' });
-        }
-
-        // Missed puff at target point
-        for (let p = 0; p < 6; p++) {
-          this._spawnParticle({
-            yaw: d.targetYaw,
-            pitch: d.targetPitch,
-            vyaw: (Math.random() - 0.5) * 24,
-            vpitch: (Math.random() - 0.5) * 20,
-            life: 0.25,
-            color: 'rgba(251, 146, 60, 0.75)',
-            size: 2.2,
-          });
-        }
-        this.darts.splice(i, 1);
-      }
-    }
-
-    // 3. Handle Rimfroststråle lock / release
-    if (beamActive && !this.beamLocked && this.canLockFrost()) {
-      const res = this.engageFrostBeam();
-      if (res.ok) events.push({ type: 'frost_lock' });
-    } else if (!beamActive && this.beamLocked) {
-      this.releaseFrostBeam();
-    }
-
-    // 4. Stage phase state machine: STEALTH -> HUNT -> TOW_BALANCE -> PORTAL
-    if (this.stagePhase === 'STEALTH') {
-      sp.state = 'stealth';
-      const aimDist = angularDistance(aimYaw, aimPitch, sp.yaw, sp.pitch);
-      this.stealthCalm = angularSpeed < 60;
-      this.stealthInRange = aimDist <= 17;
-
-      // Gentle shadow drift
-      sp.wanderPhase += safeDt * 0.9;
-      let desiredVyaw = Math.sin(sp.wanderPhase) * 14;
-      let desiredVpitch = Math.cos(sp.wanderPhase * 1.3) * 6 - sp.pitch * 0.3;
-
-      if (!this.stealthCalm && aimDist <= 24) {
-        // Waving frantically spooks the shadow so it glides away in mist
-        const awayYaw = shortestAngleDiff(aimYaw, sp.yaw) || 1;
-        desiredVyaw = Math.sign(awayYaw) * 42;
-        this.stealthLockProgress = Math.max(0, this.stealthLockProgress - safeDt * 1.4);
-        if (this._stealthSpookCooldown <= 0) {
-          this._stealthSpookCooldown = 0.85;
-          events.push({ type: 'stealth_spooked' });
-        }
-        if (Math.random() < 0.4) {
-          this._spawnParticle({
-            yaw: sp.yaw,
-            pitch: sp.pitch,
-            vyaw: -desiredVyaw * 0.25 + (Math.random() - 0.5) * 14,
-            vpitch: (Math.random() - 0.5) * 12,
-            life: 0.45,
-            color: 'rgba(186, 230, 253, 0.55)',
-            size: 3.5,
-          });
-        }
-      } else if (this.stealthInRange && this.stealthCalm) {
-        this.stealthLockProgress = Math.min(1, this.stealthLockProgress + safeDt / Math.max(0.3, cfg.stealthLockTime));
-        if (this.stealthLockProgress >= 1) {
-          // Reveal spirit -> switch to HUNT!
-          this.stagePhase = 'HUNT';
-          sp.state = 'hyper';
-          sp.hitFlash = 1.0;
-          this.screenShake = Math.max(this.screenShake, 0.28);
-          for (let p = 0; p < 24; p++) {
-            const ang = (p / 24) * Math.PI * 2;
-            const spd = 25 + Math.random() * 50;
-            this._spawnParticle({
-              yaw: sp.yaw,
-              pitch: sp.pitch,
-              vyaw: Math.cos(ang) * spd,
-              vpitch: Math.sin(ang) * spd * 0.75,
-              life: 0.4 + Math.random() * 0.25,
-              color: p % 2 === 0 ? '#7dd3fc' : '#fde047',
-              size: 3.0 + Math.random() * 2,
-            });
-          }
-          events.push({ type: 'stealth_reveal' });
-        }
-      } else {
-        this.stealthLockProgress = Math.max(0, this.stealthLockProgress - safeDt * 0.45);
-      }
-
-      const blend = 1 - Math.exp(-safeDt * 4.2);
-      sp.vyaw += (desiredVyaw - sp.vyaw) * blend;
-      sp.vpitch += (desiredVpitch - sp.vpitch) * blend;
-      sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
-      sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -26, 26);
-
-    } else if (this.beamLocked) {
-      // TOW_BALANCE phase
-      this.stagePhase = 'TOW_BALANCE';
-      sp.state = 'towed';
-      this.frostRemaining = Math.max(0, this.frostRemaining - safeDt);
-
-      const toAimYaw = shortestAngleDiff(sp.yaw, aimYaw);
-      const toAimPitch = aimPitch - sp.pitch;
-      const stretchDist = Math.hypot(toAimYaw, toAimPitch);
-      this.stretchDist = stretchDist;
-
-      // Lateral tug & gyro/swipe counterweight balance
-      this.balancePhase += safeDt * (1.5 + cfg.pullResistance * 0.85);
-      const spiritTug = Math.sin(this.balancePhase); // -1..+1
-      const counterInput = clamp(-aimDeltaYaw * 0.045, -1.6, 1.6);
-      const naturalStabilize = stretchDist >= cfg.tensionSweetMin && stretchDist <= cfg.tensionSweetMax ? -this.balanceOffset * 0.55 : 0;
-      this.balanceOffset = clamp(
-        this.balanceOffset + (spiritTug * 0.58 * cfg.pullResistance + counterInput + naturalStabilize) * safeDt,
-        -1,
-        1
-      );
-
-      // 3-zone tension evaluation
-      const sweetMin = cfg.tensionSweetMin;
-      const sweetMax = cfg.tensionSweetMax;
-      const isOverBalance = Math.abs(this.balanceOffset) > 0.84;
-      const isOverSpeed = angularSpeed > 170;
-
-      if (stretchDist < sweetMin && !isOverBalance && !isOverSpeed) {
-        this.tensionZone = 'slack';
-        this.beamTension = clamp((stretchDist / Math.max(1, sweetMin)) * 0.32, 0.05, 0.34);
-        this.overstrainTimer = Math.max(0, this.overstrainTimer - safeDt * 2.5);
-
-        // Too slack: spirit drifts gently away from portal (0°)
-        const awayFromPortal = Math.sign(shortestAngleDiff(0, sp.yaw) || 1);
-        const springK = 2.0;
-        const damping = 3.8;
-        sp.vyaw += (awayFromPortal * 16 * springK - sp.vyaw * damping) * safeDt;
-        sp.vpitch += (Math.sin(this.balancePhase) * 8 - sp.vpitch * damping) * safeDt;
-      } else if (stretchDist <= sweetMax && !isOverBalance && !isOverSpeed) {
-        this.tensionZone = 'sweet';
-        const norm = (stretchDist - sweetMin) / Math.max(1, sweetMax - sweetMin);
-        this.beamTension = clamp(0.36 + norm * 0.34 + Math.abs(this.balanceOffset) * 0.12, 0.35, 0.74);
-        this.overstrainTimer = Math.max(0, this.overstrainTimer - safeDt * 2.5);
-
-        // Sweet spot: smooth spring-damped tow forward
-        const springK = 5.0 - cfg.pullResistance * 1.1;
-        const damping = 4.4;
-        const lateralWiggle = spiritTug * 10 * cfg.pullResistance;
-        sp.vyaw += ((toAimYaw * springK + lateralWiggle) - sp.vyaw * damping) * safeDt;
-        sp.vpitch += (toAimPitch * springK - sp.vpitch * damping) * safeDt;
-      } else {
-        this.tensionZone = 'over';
-        const overStretch = Math.max(0, (stretchDist - sweetMax) / 14);
-        const speedStrain = Math.max(0, (angularSpeed - 150) / 140);
-        const balStrain = Math.max(0, (Math.abs(this.balanceOffset) - 0.75) * 1.4);
-        this.beamTension = clamp(0.78 + Math.max(overStretch, speedStrain, balStrain) * 0.22, 0.78, 1.0);
-        this.overstrainTimer += safeDt;
-
-        // Still pulls slightly but shudders
-        const springK = 4.2;
-        const damping = 4.8;
-        sp.vyaw += (toAimYaw * springK - sp.vyaw * damping) * safeDt;
-        sp.vpitch += (toAimPitch * springK - sp.vpitch * damping) * safeDt;
-      }
-
-      if (this.overstrainTimer > 0.35) {
-        this.releaseFrostBeam();
-        this.screenShake = Math.max(this.screenShake, 0.38);
-        events.push({ type: 'beam_snap' });
-      } else if (this.frostRemaining <= 0) {
-        this.releaseFrostBeam();
-        this.rowdiness = Math.max(this.rowdiness, 45);
-        events.push({ type: 'frost_melted_time' });
-      } else {
-        sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
-        sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -32, 32);
-
-        if (Math.random() < 0.45) {
-          this._spawnParticle({
-            yaw: sp.yaw + (Math.random() - 0.5) * 4,
-            pitch: sp.pitch + (Math.random() - 0.5) * 4,
-            vyaw: (Math.random() - 0.5) * 20,
-            vpitch: -8 - Math.random() * 14,
-            life: 0.35 + Math.random() * 0.25,
-            color: this.tensionZone === 'sweet' ? '#34d399' : this.tensionZone === 'over' ? '#fb7185' : '#bae6fd',
-            size: 2.2 + Math.random() * 2,
-          });
-        }
-
-        // Check collision with Värmehinder
-        for (const obs of this.obstacles) {
-          const dObs = angularDistance(sp.yaw, sp.pitch, obs.yaw, obs.pitch);
-          if (dObs < obs.radius + 3.5) {
-            obs.meltFlash = 1.0;
-            this.stats.meltCount += 1;
-            this.releaseFrostBeam();
-            this.frostRemaining = 0;
-            this.rowdiness = Math.max(this.rowdiness, 52);
-            this.screenShake = Math.max(this.screenShake, 0.55);
-
-            // Smooth spring impulse away from obstacle (no hard teleport)
-            const awayYaw = shortestAngleDiff(obs.yaw, sp.yaw) || (Math.random() < 0.5 ? 1 : -1);
-            const awayPitch = (sp.pitch - obs.pitch) || (Math.random() < 0.5 ? 1 : -1);
-            const mag = Math.max(1, Math.hypot(awayYaw, awayPitch));
-            sp.vyaw = (awayYaw / mag) * 48;
-            sp.vpitch = (awayPitch / mag) * 32;
-
-            for (let p = 0; p < 22; p++) {
-              const ang = Math.random() * Math.PI * 2;
-              const spd = 25 + Math.random() * 55;
-              this._spawnParticle({
-                yaw: obs.yaw,
-                pitch: obs.pitch,
-                vyaw: Math.cos(ang) * spd,
-                vpitch: Math.sin(ang) * spd * 0.7,
-                life: 0.4 + Math.random() * 0.35,
-                color: p % 2 === 0 ? '#fb7185' : '#f97316',
-                size: 2.8 + Math.random() * 2.5,
-              });
-            }
-
-            events.push({ type: 'obstacle_melt', obstacleId: obs.id });
-            break;
-          }
-        }
-
-        // Check if dragged into Swish-portal at (0°, 0°) -> PORTAL!
-        if (this.beamLocked) {
-          const distToPortal = angularDistance(0, 0, sp.yaw, sp.pitch);
-          if (distToPortal <= PORTAL_RADIUS_DEG) {
-            this.stagePhase = 'PORTAL';
-            this.portalCharges += 1;
-            this.releaseFrostBeam();
-            this.frostRemaining = 0;
-            this.screenShake = 0.65;
-
-            if (this.stage < cfg.totalStages) {
-              const completedStage = this.stage;
-              const nextStage = this.stage + 1;
-
-              for (let p = 0; p < 30; p++) {
-                const ang = (p / 30) * Math.PI * 2;
-                const spd = 30 + Math.random() * 55;
-                this._spawnParticle({
-                  yaw: 0,
-                  pitch: 0,
-                  vyaw: Math.cos(ang) * spd,
-                  vpitch: Math.sin(ang) * spd * 0.75,
-                  life: 0.55 + Math.random() * 0.4,
-                  color: p % 2 === 0 ? '#34d399' : '#38bdf8',
-                  size: 3 + Math.random() * 2.5,
-                });
-              }
-
-              this._spawnStage(nextStage);
-              events.push({
-                type: 'stage_complete',
-                completedStage,
-                nextStage,
-                totalStages: cfg.totalStages,
-              });
-            } else {
-              this.status = 'victory';
-              sp.state = 'captured';
-
-              const confettiColors = ['#34d399', '#fde047', '#38bdf8', '#fb7185', '#f8fafc'];
-              for (let p = 0; p < 60; p++) {
-                const ang = Math.random() * Math.PI * 2;
-                const spd = 20 + Math.random() * 70;
-                this._spawnParticle({
-                  yaw: 0,
-                  pitch: 0,
-                  vyaw: Math.cos(ang) * spd,
-                  vpitch: Math.sin(ang) * spd * 0.75 + 10,
-                  life: 1.2 + Math.random() * 1.1,
-                  color: confettiColors[p % confettiColors.length],
-                  size: 3 + Math.random() * 3.5,
-                  gravity: -18,
-                });
-              }
-
-              events.push({
-                type: 'victory',
-                stats: { ...this.stats },
-                completedStage: this.stage,
-                totalStages: cfg.totalStages,
-              });
-            }
-          }
-        }
-      }
+    if (this.act === 1) {
+      this._updateAct1(safeDt, input, events);
     } else {
-      // HUNT phase: readable arcs with ~0.55s slow window between dashes
-      this.stagePhase = 'HUNT';
-      const recoveryRate = this.stage >= 3 ? 2.8 : 1.9;
-      this.rowdiness = Math.min(100, this.rowdiness + recoveryRate * safeDt);
-
-      if (this.frostRemaining > 0) {
-        this.frostRemaining = Math.max(0, this.frostRemaining - safeDt * 0.55);
-      }
-
-      const rowdyFactor = 0.28 + (this.rowdiness / 100) * 0.92;
-      const stageSpeedScale = this.stage === 1 ? 0.85 : this.stage === 2 ? 1.0 : 1.2;
-
-      sp.state =
-        this.rowdiness < FROST_UNLOCK_THRESHOLD
-          ? 'frostable'
-          : this.rowdiness < 65
-          ? 'calming'
-          : 'hyper';
-
-      // Arc + 0.55s slow-down window cycle (2.3s total)
-      this._huntCycleTimer = (this._huntCycleTimer + safeDt) % 2.3;
-      this.huntSlowWindow = this._huntCycleTimer >= 1.75;
-      const arcSpeedScale = this.huntSlowWindow ? 0.2 : 1.0;
-
-      sp.wanderPhase += safeDt * (1.1 + (this.rowdiness / 100) * 1.5) * stageSpeedScale * arcSpeedScale;
-
-      const baseYawSpeed = 40 * rowdyFactor * stageSpeedScale * arcSpeedScale;
-      const wobble = sp.wobbleTimer > 0 ? Math.sin(sp.wobblePhase) * 14 : 0;
-      const desiredVyaw = Math.sin(sp.wanderPhase) * baseYawSpeed + wobble;
-      const desiredVpitch = Math.cos(sp.wanderPhase * 1.4) * (17 * rowdyFactor * arcSpeedScale) - sp.pitch * 0.45;
-
-      // Gentle portal shyness
-      let shyYaw = 0;
-      const distPortal = angularDistance(0, 0, sp.yaw, sp.pitch);
-      if (distPortal < PORTAL_RADIUS_DEG + 18) {
-        const fromPortal = shortestAngleDiff(0, sp.yaw) || 1;
-        shyYaw = Math.sign(fromPortal) * 22;
-      }
-
-      // Smooth spring-damped acceleration
-      const springBlend = 1 - Math.exp(-safeDt * 4.2);
-      sp.vyaw += (desiredVyaw + shyYaw - sp.vyaw) * springBlend;
-      sp.vpitch += (desiredVpitch - sp.vpitch) * springBlend;
-
-      sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * safeDt);
-      sp.pitch = clamp(sp.pitch + sp.vpitch * safeDt, -28, 28);
-    }
-
-    // Spirit spark trail particles
-    this._trailTimer -= safeDt;
-    if (this._trailTimer <= 0) {
-      this._trailTimer = sp.state === 'stealth' ? 0.14 : sp.state === 'hyper' ? 0.04 : 0.075;
-      const trailColor =
-        sp.state === 'stealth'
-          ? 'rgba(186, 230, 253, 0.55)'
-          : sp.state === 'towed' || sp.state === 'frostable'
-          ? '#38bdf8'
-          : sp.state === 'calming'
-          ? '#fbbf24'
-          : '#fb7185';
-      this._spawnParticle({
-        yaw: sp.yaw + (Math.random() - 0.5) * 2,
-        pitch: sp.pitch + (Math.random() - 0.5) * 2,
-        vyaw: -sp.vyaw * 0.1 + (Math.random() - 0.5) * 5,
-        vpitch: -sp.vpitch * 0.1 + (Math.random() - 0.5) * 5,
-        life: sp.state === 'stealth' ? 0.3 : 0.42 + Math.random() * 0.22,
-        color: trailColor,
-        size: sp.state === 'stealth' ? 1.8 : 2.2 + Math.random() * 2.0,
-      });
+      this._updateAct2(safeDt, input, events);
     }
 
     return events;
   }
 
-  _spawnParticle({ yaw, pitch, vyaw, vpitch, life, color, size, gravity = 0 }) {
-    if (this.particles.length > 180) {
-      this.particles.shift();
+  _updateAct1(dt, input, events) {
+    const aimYaw = wrapAngle360(input.aimYaw || 0);
+    const aimPitch = clamp(input.aimPitch || 0, -35, 35);
+    const angularSpeed = Math.max(0, input.angularSpeed || 0);
+    const maxAccel = Math.max(0, input.maxAccel || 0);
+    const pedometerSteps = Math.max(0, input.steps || 0);
+    const suckActive = Boolean(input.suckActive);
+
+    const sp = this.spirit;
+    const cfg = this.config;
+
+    sp.spookTimer = Math.max(0, sp.spookTimer - dt);
+    sp.hitFlash = Math.max(0, sp.hitFlash - dt * 5);
+
+    const aimDist = angularDistance(aimYaw, aimPitch, sp.yaw, sp.pitch);
+    this.isFacingSpirit = aimDist <= ALIGN_CONE_DEG;
+
+    // 1. Shake / Hasty movement check (> shakeLimit spooks spirit ~1.2 m back!)
+    const angularEquivAccel = angularSpeed / 21.5; // ~300 deg/s frantic whip ~= 14 m/s²
+    const effectiveShake = Math.max(maxAccel, angularEquivAccel);
+
+    if (effectiveShake > cfg.shakeLimit && this._spookCooldown <= 0) {
+      this._spookCooldown = 1.25;
+      this.isSucking = false;
+      this.suckProgress = 0;
+      this.distance = Math.min(Math.max(cfg.startDistance, 4.5) + 1.0, this.distance + SPOOK_BACKOFF_M);
+      sp.scale = this._distanceToScale(this.distance);
+      sp.spookTimer = 0.95;
+      sp.hitFlash = 1.0;
+      sp.vyaw += (Math.random() < 0.5 ? 1 : -1) * 72;
+      this.screenShake = Math.max(this.screenShake, 0.62);
+      this.stats.spookCount += 1;
+
+      for (let i = 0; i < 20; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 22 + Math.random() * 44;
+        this._spawnParticle3D({
+          yaw: sp.yaw,
+          pitch: sp.pitch,
+          vyaw: Math.cos(a) * spd,
+          vpitch: Math.sin(a) * spd * 0.75,
+          life: 0.45 + Math.random() * 0.25,
+          color: i % 2 === 0 ? '#fb7185' : '#fde047',
+          size: 3 + Math.random() * 2.5,
+        });
+      }
+
+      events.push({
+        type: 'spirit_spooked',
+        distance: this.distance,
+      });
+    } else if (pedometerSteps > 0) {
+      // 2. Consume rhythmic pedometer steps from DeviceMotion
+      for (let s = 0; s < pedometerSteps; s++) {
+        this._stepCooldown = 0; // allow hardware batch cleanly
+        this.takeStep(aimYaw, aimPitch);
+      }
+      if (this._pendingEvents.length) {
+        events.push(...this._pendingEvents.splice(0, this._pendingEvents.length));
+      }
     }
-    this.particles.push({
+
+    // 3. Suction into phone when distance < 0.8 m
+    if (this.canSuckInAct1() && suckActive) {
+      this.isSucking = true;
+      this.suckProgress = Math.min(1, this.suckProgress + dt / Math.max(0.5, cfg.suckDuration));
+      this.screenShake = Math.max(this.screenShake, 0.1 + this.suckProgress * 0.34);
+
+      // Pull spirit into center vortex
+      const pullYaw = shortestAngleDiff(sp.yaw, aimYaw);
+      const pullPitch = aimPitch - 6 - sp.pitch;
+      sp.yaw = wrapAngle360(sp.yaw + pullYaw * Math.min(1, dt * (4 + this.suckProgress * 8)));
+      sp.pitch = clamp(sp.pitch + pullPitch * Math.min(1, dt * (4 + this.suckProgress * 8)), -30, 30);
+
+      // Scale pulses then shrinks into phone glass at climax
+      const baseScale = this._distanceToScale(this.distance);
+      sp.scale = baseScale * (1 - Math.pow(this.suckProgress, 2.2) * 0.72);
+
+      // Spiral suction particles
+      for (let k = 0; k < 2; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 16 + (1 - this.suckProgress) * 18;
+        this._spawnParticle3D({
+          yaw: aimYaw + Math.cos(ang) * rad,
+          pitch: aimPitch - 6 + Math.sin(ang) * rad * 0.7,
+          vyaw: -Math.cos(ang) * 48,
+          vpitch: -Math.sin(ang) * 36,
+          life: 0.35,
+          color: k % 2 === 0 ? '#34d399' : '#38bdf8',
+          size: 3.2,
+        });
+      }
+
+      if (this.suckProgress >= 1) {
+        this.enterAct2(false);
+        events.push(...this._pendingEvents.splice(0, this._pendingEvents.length));
+        return;
+      }
+    } else {
+      this.isSucking = false;
+      if (this.suckProgress > 0) {
+        this.suckProgress = Math.max(0, this.suckProgress - dt * 1.1);
+      }
+
+      // Gentle floating spirit movement in the room
+      sp.wanderPhase += dt * (this.distance < CAPTURE_DISTANCE_M ? 1.5 : 0.95);
+      const wanderAmp = this.distance < CAPTURE_DISTANCE_M ? 9 : 13;
+      const desiredVyaw = Math.sin(sp.wanderPhase) * wanderAmp;
+      const desiredVpitch = Math.cos(sp.wanderPhase * 1.3) * 5 - sp.pitch * 0.35;
+
+      const blend = 1 - Math.exp(-dt * 4.0);
+      sp.vyaw += (desiredVyaw - sp.vyaw) * blend;
+      sp.vpitch += (desiredVpitch - sp.vpitch) * blend;
+      sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * dt);
+      sp.pitch = clamp(sp.pitch + sp.vpitch * dt, -24, 24);
+      sp.scale += (this._distanceToScale(this.distance) - sp.scale) * Math.min(1, dt * 8);
+    }
+
+    // Subtle ambient sparkles around spirit in Act 1
+    this._trailTimer -= dt;
+    if (this._trailTimer <= 0) {
+      this._trailTimer = 0.1;
+      this._spawnParticle3D({
+        yaw: sp.yaw + (Math.random() - 0.5) * 4,
+        pitch: sp.pitch + (Math.random() - 0.5) * 4,
+        vyaw: (Math.random() - 0.5) * 8,
+        vpitch: 4 + Math.random() * 8,
+        life: 0.45,
+        color: this.canSuckInAct1() ? '#34d399' : '#38bdf8',
+        size: 2.4,
+      });
+    }
+  }
+
+  _updateAct2(dt, input, events) {
+    const hs = this.homeSpirit;
+    hs.hitFlash = Math.max(0, hs.hitFlash - dt * 8);
+
+    // 1. Update Home screen spirit behavior when on Hemskärm (activeAppId === null)
+    if (this.activeAppId === null) {
+      if (hs.escapingToAppId) {
+        // Visible dash across Home screen into target app icon!
+        hs.escapeTimer += dt;
+        const t = clamp(hs.escapeTimer / hs.escapeDuration, 0, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+        hs.x = hs.fromX + (hs.toX - hs.fromX) * ease;
+        hs.y = hs.fromY + (hs.toY - hs.fromY) * ease - Math.sin(t * Math.PI) * 0.12;
+        hs.visible = t < 0.96;
+
+        if (Math.random() < 0.6) {
+          this._spawnParticle2D({
+            x: hs.x,
+            y: hs.y,
+            vx: (Math.random() - 0.5) * 0.15,
+            vy: (Math.random() - 0.5) * 0.15,
+            life: 0.35,
+            color: hs.escapingToAppId === 'swish' ? '#34d399' : '#fbbf24',
+            size: 3.5,
+          });
+        }
+
+        if (t >= 1) {
+          const destId = hs.escapingToAppId;
+          hs.escapingToAppId = null;
+          hs.visible = false;
+          this._landSpiritInAppIcon(destId, events);
+        }
+      } else if (hs.loose) {
+        // Spirit darts playfully between app icons on Home screen & sends notifications
+        hs.visible = true;
+        hs.pauseTimer -= dt;
+        const slowFactor = hs.pauseTimer > 0 ? 0.22 : 1.0;
+        hs.wanderPhase += dt * 2.15 * slowFactor;
+
+        if (hs.pauseTimer <= -1.45) {
+          hs.pauseTimer = 0.55; // brief readable window for shooting!
+        }
+
+        const targetX = 0.5 + Math.sin(hs.wanderPhase) * 0.30;
+        const targetY = 0.46 + Math.cos(hs.wanderPhase * 1.35) * 0.16;
+        const blend = 1 - Math.exp(-dt * 6.0);
+        hs.x += (targetX - hs.x) * blend;
+        hs.y += (targetY - hs.y) * blend;
+
+        // Periodic teasing pop-up notifications while loose on Hemskärm
+        this._notifTimer -= dt;
+        if (this._notifTimer <= 0) {
+          this._notifTimer = 4.4;
+          const item = HOME_TEASE_NOTIFS[this._notifCursor % HOME_TEASE_NOTIFS.length];
+          this._notifCursor += 1;
+          events.push({
+            type: 'os_notification',
+            icon: item.icon,
+            title: item.title,
+            body: item.body,
+          });
+        }
+      } else {
+        hs.visible = false;
+      }
+    }
+
+    // 2. Update flying 2D Glöggpilar across Jul-OS
+    for (let i = this.screenDarts.length - 1; i >= 0; i--) {
+      const d = this.screenDarts[i];
+      d.progress += this.config.dartSpeed * dt;
+
+      if (!d.resolved && d.progress >= 0.9) {
+        d.resolved = true;
+        this._resolveAct2Dart(d, input.resolveAppDart, events);
+      }
+
+      if (d.progress >= 1.0) {
+        this.screenDarts.splice(i, 1);
+      }
+    }
+  }
+
+  _resolveAct2Dart(dart, resolveAppDart, events) {
+    const x = dart.targetX;
+    const y = dart.targetY;
+
+    // Case A: Player is on Jul-OS Hemskärm
+    if (this.activeAppId === null) {
+      const hs = this.homeSpirit;
+      if (hs.loose && hs.visible) {
+        const dist = Math.hypot(x - hs.x, y - hs.y);
+        if (dist <= 0.145) {
+          this._registerDamagingHit(x, y);
+          hs.loose = false;
+          hs.hitFlash = 1.0;
+
+          const nextAppId = APP_ORDER[this.currentStageIdx] || 'swish';
+          this._startSpiritDashToIcon(hs.x, hs.y, nextAppId);
+
+          events.push({
+            type: 'dart_hit',
+            location: 'home',
+            nextAppId,
+            rowdiness: this.rowdiness,
+          });
+          return;
+        }
+        if (dist <= 0.25) {
+          events.push({ type: 'dart_swoosh' });
+        }
+      }
+      this._spawnMissPuff2D(x, y);
+      return;
+    }
+
+    // Case B: Player is inside an open modular app ('photos' | 'messages' | 'settings' | 'swish')
+    if (typeof resolveAppDart !== 'function') {
+      this._spawnMissPuff2D(x, y);
+      return;
+    }
+
+    const res = resolveAppDart(x, y, this.activeAppId) || { hit: false };
+    const app = this.apps[this.activeAppId];
+
+    if (res.blocked) {
+      this._spawnBlockedSparks2D(x, y);
+      events.push({
+        type: 'dart_blocked',
+        appId: this.activeAppId,
+        reason: res.reason,
+      });
+      return;
+    }
+
+    if (res.hit) {
+      if (res.finalSwishCapture) {
+        // Final lock/hit inside Swish-appen!
+        this.stats.dartHits += 1;
+        this.rowdiness = 0;
+        if (app) {
+          app.hits = 1;
+          app.cleared = true;
+          app.hasSpirit = false;
+        }
+        this._spawnSpicePuff2D(x, y, true);
+        this.screenShake = 0.55;
+        this.status = 'swish_vortex';
+        this._swishVortexTimer = 1.35;
+        events.push({
+          type: 'swish_capture_started',
+        });
+        return;
+      }
+
+      // Standard damaging hit inside Photos / Messages / Settings
+      this._registerDamagingHit(x, y);
+      if (app) {
+        app.hits += 1;
+      }
+
+      events.push({
+        type: 'dart_hit',
+        location: this.activeAppId,
+        rowdiness: this.rowdiness,
+        triggeredSabotage: Boolean(res.triggeredSabotage),
+      });
+
+      if (res.appCleared && app) {
+        app.cleared = true;
+        app.hasSpirit = false;
+        app.badge = 0;
+        const clearedAppId = this.activeAppId;
+        const anchor = HOME_ICON_ANCHORS[clearedAppId] || { x: 0.5, y: 0.45 };
+
+        // Advance stage index: 0(photos) -> 1(messages) -> 2(settings) -> 3(swish)
+        this.currentStageIdx += 1;
+
+        events.push({
+          type: 'app_cleared',
+          appId: clearedAppId,
+          rowdiness: this.rowdiness,
+        });
+
+        // Return to Hemskärm and let spirit either roam loose (if home quota > 0) or dash visibly into next app!
+        this.activeAppId = null;
+        this.screenDarts = [];
+
+        if (this.currentStageIdx < APP_ORDER.length) {
+          const nextAppId = APP_ORDER[this.currentStageIdx];
+          const homeHookKey = this.currentStageIdx === 1 ? 'home2' : 'home3';
+          if (this.quotas[homeHookKey] > 0) {
+            this.homeSpirit.x = anchor.x;
+            this.homeSpirit.y = anchor.y;
+            this.homeSpirit.loose = true;
+            this.homeSpirit.visible = true;
+            this.homeSpirit.escapingToAppId = null;
+            this._notifTimer = 0.8;
+          } else {
+            this.homeSpirit.loose = false;
+            this._startSpiritDashToIcon(anchor.x, anchor.y, nextAppId);
+          }
+        } else {
+          // All 3 regular apps cleared -> force rowdiness to 0% & unlock Swish-final!
+          this.rowdiness = 0;
+          this.apps.swish.unlocked = true;
+          this.homeSpirit.loose = false;
+          this._startSpiritDashToIcon(anchor.x, anchor.y, 'swish');
+        }
+      }
+      return;
+    }
+
+    if (res.nearMiss) {
+      events.push({ type: 'dart_swoosh' });
+    }
+    this._spawnMissPuff2D(x, y);
+  }
+
+  _registerDamagingHit(x, y) {
+    this.stats.dartHits += 1;
+    this.act2Hits += 1;
+    const totalNeeded = Math.max(1, this.config.hitsToCapture);
+    const ratio = clamp(1 - this.act2Hits / totalNeeded, 0, 1);
+    this.rowdiness = Math.round(ratio * 100);
+    this.screenShake = Math.max(this.screenShake, 0.28);
+    this._spawnSpicePuff2D(x, y, false);
+  }
+
+  _startSpiritDashToIcon(fromX, fromY, targetAppId) {
+    const dest = HOME_ICON_ANCHORS[targetAppId] || { x: 0.5, y: 0.5 };
+    const hs = this.homeSpirit;
+    hs.fromX = fromX;
+    hs.fromY = fromY;
+    hs.x = fromX;
+    hs.y = fromY;
+    hs.toX = dest.x;
+    hs.toY = dest.y;
+    hs.escapeTimer = 0;
+    hs.escapeDuration = 1.25;
+    hs.escapingToAppId = targetAppId;
+    hs.visible = true;
+  }
+
+  _landSpiritInAppIcon(appId, events) {
+    const app = this.apps[appId];
+    if (!app) return;
+    if (appId === 'swish') {
+      app.unlocked = true;
+      this.rowdiness = 0;
+    }
+    app.hasSpirit = true;
+    app.badge = 1;
+
+    const notifCopy = {
+      photos: {
+        icon: '🖼️',
+        title: 'Bilder · Ny aktivitet',
+        body: 'Swish-anden gömde sig bland årets foton! Öppna Bilder!',
+      },
+      messages: {
+        icon: '💬',
+        title: 'Meddelanden · 1 nytt bus-SMS',
+        body: 'Swish-anden kapade familjechatten! Öppna Meddelanden!',
+      },
+      settings: {
+        icon: '⚙️',
+        title: 'Inställningar · Sabotage!',
+        body: 'Swish-anden slog på Flygplansläge! Öppna Inställningar!',
+      },
+      swish: {
+        icon: '💚',
+        title: 'Swish · Fällan upplåst!',
+        body: 'Stökighet 0 %! Anden är inträngd — öppna Swish och lås fällan!',
+      },
+    }[appId];
+
+    events.push({
+      type: 'spirit_dived_app',
+      appId,
+    });
+    if (notifCopy) {
+      events.push({
+        type: 'os_notification',
+        appId,
+        icon: notifCopy.icon,
+        title: notifCopy.title,
+        body: notifCopy.body,
+      });
+    }
+  }
+
+  _buildQuotas(totalHits) {
+    const total = clamp(Math.round(totalHits), 4, 12);
+    // Base minimum: 1 hit on initial Home screen + 1 in each of the 3 apps = 4
+    const q = { home1: 1, photos: 1, home2: 0, messages: 1, home3: 0, settings: 1 };
+    let rem = total - 4;
+
+    // Bring apps up to 2 hits each first -> at total=7: home1=1, photos=2, messages=2, settings=2!
+    const growOrder = ['photos', 'messages', 'settings', 'home2', 'home3', 'photos', 'messages', 'settings'];
+    let idx = 0;
+    while (rem > 0 && idx < growOrder.length) {
+      q[growOrder[idx]] += 1;
+      rem -= 1;
+      idx += 1;
+    }
+    return q;
+  }
+
+  _rebalanceAct2Quotas() {
+    const q = this._buildQuotas(this.config.hitsToCapture);
+    this.quotas = q;
+    for (const id of APP_ORDER) {
+      if (this.apps[id] && !this.apps[id].cleared) {
+        this.apps[id].maxHits = Math.max(this.apps[id].hits + 1, q[id]);
+      }
+    }
+    const ratio = clamp(1 - this.act2Hits / Math.max(1, this.config.hitsToCapture), 0, 1);
+    this.rowdiness = this.apps.swish?.unlocked ? 0 : Math.round(ratio * 100);
+  }
+
+  _createInitialApps(quotas) {
+    return {
+      photos: {
+        id: 'photos',
+        name: 'Bilder',
+        icon: '🖼️',
+        unlocked: true,
+        cleared: false,
+        hasSpirit: false,
+        badge: 0,
+        hits: 0,
+        maxHits: quotas.photos,
+      },
+      messages: {
+        id: 'messages',
+        name: 'Meddelanden',
+        icon: '💬',
+        unlocked: true,
+        cleared: false,
+        hasSpirit: false,
+        badge: 0,
+        hits: 0,
+        maxHits: quotas.messages,
+      },
+      settings: {
+        id: 'settings',
+        name: 'Inställningar',
+        icon: '⚙️',
+        unlocked: true,
+        cleared: false,
+        hasSpirit: false,
+        badge: 0,
+        hits: 0,
+        maxHits: quotas.settings,
+      },
+      swish: {
+        id: 'swish',
+        name: 'Swish',
+        icon: '💚',
+        unlocked: false,
+        cleared: false,
+        hasSpirit: false,
+        badge: 0,
+        hits: 0,
+        maxHits: 1,
+      },
+    };
+  }
+
+  _distanceToScale(distMeters) {
+    return clamp(1.38 / (0.35 + Math.max(0.2, distMeters) * 0.62), 0.38, 1.85);
+  }
+
+  _spawnSpicePuff2D(x, y, isEmerald = false) {
+    const palette = isEmerald
+      ? ['#34d399', '#10b981', '#fde047', '#ffffff']
+      : ['#fb7185', '#fbbf24', '#f97316', '#fef08a'];
+    for (let i = 0; i < 20; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.18 + Math.random() * 0.42;
+      this._spawnParticle2D({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.36 + Math.random() * 0.25,
+        color: palette[i % palette.length],
+        size: 3.2 + Math.random() * 3,
+      });
+    }
+  }
+
+  _spawnBlockedSparks2D(x, y) {
+    for (let i = 0; i < 12; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.14 + Math.random() * 0.3;
+      this._spawnParticle2D({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.28,
+        color: i % 2 === 0 ? '#38bdf8' : '#fde047',
+        size: 2.8,
+      });
+    }
+  }
+
+  _spawnMissPuff2D(x, y) {
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      this._spawnParticle2D({
+        x,
+        y,
+        vx: Math.cos(ang) * 0.14,
+        vy: Math.sin(ang) * 0.14,
+        life: 0.22,
+        color: 'rgba(251, 146, 60, 0.75)',
+        size: 2.4,
+      });
+    }
+  }
+
+  _spawnParticle3D({ yaw, pitch, vyaw, vpitch, life, color, size }) {
+    if (this.particles3D.length > 140) this.particles3D.shift();
+    this.particles3D.push({
       yaw: wrapAngle360(yaw),
       pitch,
       vyaw,
@@ -772,51 +1009,79 @@ export class SpiritGame {
       maxLife: life,
       color,
       size,
+    });
+  }
+
+  _updateParticles3D(dt) {
+    for (let i = this.particles3D.length - 1; i >= 0; i--) {
+      const p = this.particles3D[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles3D.splice(i, 1);
+        continue;
+      }
+      p.yaw = wrapAngle360(p.yaw + p.vyaw * dt);
+      p.pitch += p.vpitch * dt;
+    }
+  }
+
+  _spawnParticle2D({ x, y, vx, vy, life, color, size, gravity = 0 }) {
+    if (this.particles2D.length > 180) this.particles2D.shift();
+    this.particles2D.push({
+      x,
+      y,
+      vx,
+      vy,
+      life,
+      maxLife: life,
+      color,
+      size,
       gravity,
     });
   }
 
-  _updateParticles(dt) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+  _updateParticles2D(dt) {
+    for (let i = this.particles2D.length - 1; i >= 0; i--) {
+      const p = this.particles2D[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
+        this.particles2D.splice(i, 1);
         continue;
       }
-      p.vpitch += p.gravity * dt;
-      p.yaw = wrapAngle360(p.yaw + p.vyaw * dt);
-      p.pitch += p.vpitch * dt;
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
     }
   }
 
   getState() {
     return {
       status: this.status,
-      stage: this.stage,
-      stagePhase: this.stagePhase,
-      totalStages: this.config.totalStages,
-      portalCharges: this.portalCharges,
-      rowdiness: this.rowdiness,
-      frostRemaining: this.frostRemaining,
-      frostMax: this.frostMax,
-      frostRatio: this.frostMax > 0 ? clamp(this.frostRemaining / this.frostMax, 0, 1) : 0,
-      stealthLockProgress: this.stealthLockProgress,
-      stealthCalm: this.stealthCalm,
-      stealthInRange: this.stealthInRange,
-      huntSlowWindow: this.huntSlowWindow,
-      canLockFrost: this.canLockFrost(),
-      beamLocked: this.beamLocked,
-      beamTension: this.beamTension,
-      tensionZone: this.tensionZone,
-      stretchDist: this.stretchDist,
-      balanceOffset: this.balanceOffset,
-      dartCooldown: this.dartCooldown,
-      screenShake: this.screenShake,
+      act: this.act,
+      distance: this.distance,
+      isFacingSpirit: this.isFacingSpirit,
+      canSuck: this.canSuckInAct1(),
+      isSucking: this.isSucking,
+      suckProgress: this.suckProgress,
+      stepBob: this.stepBob,
       spirit: { ...this.spirit },
-      darts: this.darts.map((d) => ({ ...d })),
-      obstacles: this.obstacles.map((o) => ({ ...o })),
-      particles: this.particles,
+      particles3D: this.particles3D,
+
+      rowdiness: this.rowdiness,
+      act2Hits: this.act2Hits,
+      activeAppId: this.activeAppId,
+      apps: {
+        photos: { ...this.apps.photos },
+        messages: { ...this.apps.messages },
+        settings: { ...this.apps.settings },
+        swish: { ...this.apps.swish },
+      },
+      homeSpirit: { ...this.homeSpirit },
+      dartCooldown: this.dartCooldown,
+      screenDarts: this.screenDarts.map((d) => ({ ...d })),
+      particles2D: this.particles2D,
+
+      screenShake: this.screenShake,
       stats: { ...this.stats },
       config: { ...this.config },
     };

@@ -4,13 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#071124">
+  <meta name="description" content="Fånga Swish-anden i två akter: smyg fram med AR-stegräknare och jaga anden mellan apparna i Jul-OS.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23071124'/><circle cx='32' cy='36' r='16' fill='%2334d399'/><path d='M16 26 Q32 4 48 26 Z' fill='%23dc2626'/><circle cx='46' cy='14' r='4' fill='%23f8fafc'/></svg>">
-  <title>Swish-anden — Fas 1 (Glöggpilar &amp; Rimfrost-slalom)</title>
+  <title>Swish-anden — Fas 1c (AR-smyg &amp; Jul-OS)</title>
   <style>
     :root {
       --bg-deep: #060d1f;
-      --glass: rgba(10, 20, 42, 0.72);
-      --glass-strong: rgba(8, 16, 36, 0.92);
+      --glass: rgba(10, 22, 44, 0.76);
+      --glass-strong: rgba(8, 17, 36, 0.94);
+      --surface-elevated: rgba(16, 30, 56, 0.86);
       --border: rgba(148, 197, 255, 0.22);
       --text: #f1f5f9;
       --text-dim: #94a3b8;
@@ -41,6 +43,10 @@
       overscroll-behavior: none;
     }
 
+    .hidden {
+      display: none !important;
+    }
+
     #app {
       position: fixed;
       inset: 0;
@@ -53,7 +59,7 @@
       -webkit-touch-callout: none;
     }
 
-    /* Live AR camera feed */
+    /* Live AR camera feed (Act 1 only — stopped cleanly in Act 2) */
     #camera-feed {
       position: absolute;
       inset: 0;
@@ -69,7 +75,7 @@
       display: block;
     }
 
-    /* Fullscreen 60 FPS game canvas */
+    /* Act 1 360° canvas */
     #game-canvas {
       position: absolute;
       inset: 0;
@@ -80,8 +86,19 @@
       z-index: 2;
     }
 
-    /* ==================== HUD ==================== */
-    #hud {
+    /* Act 2 60 FPS overlay FX canvas (glöggpilar, home spirit, particles, Swish vortex) */
+    #fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* ==================== ACT 1 HUD ==================== */
+    #hud-act1 {
       position: absolute;
       inset: 0;
       z-index: 10;
@@ -93,10 +110,6 @@
       padding-bottom: calc(14px + var(--safe-bottom));
       padding-left: calc(10px + var(--safe-left));
       padding-right: calc(10px + var(--safe-right));
-    }
-
-    #hud.hidden {
-      display: none;
     }
 
     .hud-top {
@@ -132,7 +145,7 @@
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 6px 8px;
+      padding: 6px 9px;
       font-size: 12px;
       font-weight: 600;
       color: var(--text);
@@ -150,7 +163,7 @@
 
     .pill-btn {
       cursor: pointer;
-      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.1s ease, background 0.15s ease;
     }
 
     .pill-btn:active {
@@ -163,17 +176,14 @@
       color: #e2e8f0;
     }
 
-    .pill-phase {
-      border-color: rgba(52, 211, 153, 0.45);
+    .pill-act {
       color: #a7f3d0;
     }
 
     .pill-mode {
-      border-color: rgba(56, 189, 248, 0.45);
       color: #bae6fd;
     }
 
-    /* Guidance / Event banner */
     #status-banner {
       align-self: center;
       max-width: min(92vw, 420px);
@@ -187,69 +197,73 @@
       font-weight: 600;
       text-align: center;
       color: #e2e8f0;
-      transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+      transition: background 0.2s ease, color 0.2s ease;
     }
 
     #status-banner.tone-warn {
-      border-color: rgba(251, 113, 133, 0.75);
-      background: rgba(127, 29, 29, 0.72);
+      background: rgba(127, 29, 29, 0.82);
       color: #fecdd3;
     }
 
-    #status-banner.tone-trap {
-      border-color: rgba(52, 211, 153, 0.85);
-      background: rgba(6, 78, 59, 0.78);
+    #status-banner.tone-good {
+      background: rgba(6, 78, 59, 0.84);
       color: #a7f3d0;
     }
 
     #status-banner.tone-gold {
-      border-color: rgba(251, 191, 36, 0.75);
-      background: rgba(113, 63, 18, 0.72);
+      background: rgba(113, 63, 18, 0.82);
       color: #fef08a;
     }
 
-    /* Frost bubble progress bar */
-    #frost-bar-wrap {
+    /* Act 1 Distance meter */
+    .distance-card {
       align-self: center;
-      width: min(76vw, 310px);
-      opacity: 0;
-      transform: translateY(-4px);
-      transition: opacity 0.2s ease, transform 0.2s ease;
+      width: min(82vw, 330px);
+      background: rgba(8, 18, 38, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
     }
 
-    #frost-bar-wrap.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .frost-label-row {
+    .distance-head {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 12px;
       font-weight: 700;
-      margin-bottom: 4px;
-      color: #bae6fd;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+      margin-bottom: 5px;
+      color: #cbd5e1;
     }
 
-    .frost-track {
+    #distance-val {
+      font-variant-numeric: tabular-nums;
+      color: #38bdf8;
+      font-size: 13px;
+    }
+
+    #distance-val.in-range {
+      color: #34d399;
+    }
+
+    .meter-track {
       width: 100%;
-      height: 10px;
+      height: 9px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(56, 189, 248, 0.55);
+      background: rgba(15, 23, 42, 0.9);
       overflow: hidden;
     }
 
-    #frost-fill {
+    #distance-fill {
       width: 0%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #0284c7, #38bdf8, #e0f2fe);
-      transition: width 0.05s linear;
+      background: linear-gradient(90deg, #0284c7, #34d399);
+      transition: width 0.14s ease-out;
     }
 
-    /* ==================== BOTTOM THUMB CONTROLS ==================== */
+    /* Act 1 lower-third thumb controls */
     .hud-bottom {
       display: flex;
       flex-direction: column;
@@ -259,9 +273,8 @@
       margin-bottom: 2px;
     }
 
-    .control-row {
-      display: grid;
-      grid-template-columns: 1fr 1.35fr;
+    .act1-controls {
+      display: flex;
       gap: 10px;
       width: 100%;
       max-width: 440px;
@@ -270,15 +283,16 @@
 
     .action-btn {
       position: relative;
+      flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 3px;
-      min-height: 68px;
+      min-height: 70px;
       padding: 10px 12px;
       border-radius: 18px;
-      border: 1.5px solid var(--border);
+      border: 1px solid var(--border);
       background: var(--glass);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
@@ -287,81 +301,1015 @@
       font-size: 14px;
       cursor: pointer;
       touch-action: manipulation;
-      transition: transform 0.1s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+      overflow: hidden;
+      transition: transform 0.1s ease, background 0.18s ease, opacity 0.18s ease;
     }
 
     .action-btn small {
       font-size: 11px;
       font-weight: 500;
       color: var(--text-dim);
+      position: relative;
+      z-index: 2;
     }
 
-    #btn-dart {
-      border-color: rgba(251, 146, 60, 0.65);
-      background: linear-gradient(180deg, rgba(154, 52, 18, 0.72), rgba(45, 16, 14, 0.85));
+    .action-btn > span {
+      position: relative;
+      z-index: 2;
     }
 
-    #btn-dart:active {
-      transform: scale(0.94);
+    #btn-step {
+      background: linear-gradient(180deg, rgba(16, 48, 78, 0.88), rgba(10, 26, 48, 0.94));
     }
 
-    #btn-dart.cooldown {
-      opacity: 0.6;
+    #btn-step:active {
+      transform: scale(0.95);
     }
 
-    #btn-frost {
-      border-color: rgba(148, 163, 184, 0.35);
-      background: rgba(15, 23, 42, 0.68);
+    #btn-suck {
+      background: rgba(15, 23, 42, 0.74);
       color: #94a3b8;
       touch-action: none;
     }
 
-    #btn-frost.ready {
-      border-color: #38bdf8;
-      background: linear-gradient(180deg, rgba(14, 165, 233, 0.85), rgba(7, 89, 133, 0.92));
+    #btn-suck.ready {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.88), rgba(6, 95, 70, 0.95));
       color: #ffffff;
-      box-shadow: 0 0 24px rgba(56, 189, 248, 0.58);
-      animation: frostPulse 1.1s infinite ease-in-out;
+      box-shadow: 0 10px 28px rgba(16, 185, 129, 0.38);
+      animation: suckPulse 1.15s infinite ease-in-out;
     }
 
-    #btn-frost.ready small {
-      color: #e0f2fe;
+    #btn-suck.ready small {
+      color: #d1fae5;
     }
 
-    #btn-frost.firing {
+    #btn-suck.sucking {
       transform: scale(0.97);
-      border-color: #bae6fd;
-      background: linear-gradient(180deg, rgba(2, 132, 199, 0.96), rgba(12, 74, 110, 0.98));
+      background: linear-gradient(180deg, rgba(5, 150, 105, 0.96), rgba(6, 78, 59, 0.98));
       color: #ffffff;
-      box-shadow: 0 0 32px rgba(125, 211, 252, 0.78);
       animation: none;
     }
 
-    #btn-frost.firing small {
-      color: #bae6fd;
+    #suck-progress-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: rgba(56, 189, 248, 0.35);
+      z-index: 1;
+      pointer-events: none;
     }
 
-    @keyframes frostPulse {
-      0%, 100% { box-shadow: 0 0 18px rgba(56, 189, 248, 0.45); }
-      50% { box-shadow: 0 0 32px rgba(56, 189, 248, 0.9); }
+    @keyframes suckPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.02); }
+    }
+
+    /* ==================== ACT 2: JUL-OS ("MOBIL-I-MOBILEN") ==================== */
+    #julos-shell {
+      position: absolute;
+      inset: 0;
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(20, 83, 45, 0.35), transparent 52%),
+        radial-gradient(circle at 82% 80%, rgba(124, 45, 18, 0.32), transparent 55%),
+        linear-gradient(180deg, #071226 0%, #0b1c36 52%, #091326 100%);
+      padding-top: calc(6px + var(--safe-top));
+      padding-bottom: calc(10px + var(--safe-bottom));
+      padding-left: calc(10px + var(--safe-left));
+      padding-right: calc(10px + var(--safe-right));
+    }
+
+    .julos- frame-inner {
+      width: 100%;
+      max-width: 440px;
+      margin: 0 auto;
+    }
+
+    /* Smartphone status bar */
+    .julos-statusbar {
+      width: 100%;
+      max-width: 440px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .julos-status-left,
+    .julos-status-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .julos-carrier {
+      font-size: 11px;
+      font-weight: 600;
+      color: #93c5fd;
+      background: rgba(30, 58, 138, 0.45);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .julos-battery {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: #a7f3d0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .julos-mini-btn {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* Rowdiness (Stökighetsmätare 100% -> 0%) */
+    .julos-rowdy-card {
+      width: 100%;
+      max-width: 440px;
+      margin: 2px auto 8px;
+      background: rgba(8, 17, 36, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+    }
+
+    .julos-rowdy-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+
+    .julos-rowdy-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #julos-rowdy-pct {
+      color: #fbbf24;
+    }
+
+    #julos-rowdy-pct.zero {
+      color: #34d399;
+    }
+
+    #julos-rowdy-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #34d399, #fbbf24, #fb7185);
+      transition: width 0.2s ease-out;
+    }
+
+    /* Fake push notification banner */
+    #julos-notif {
+      position: absolute;
+      top: calc(44px + var(--safe-top));
+      left: 12px;
+      right: 12px;
+      max-width: 416px;
+      margin: 0 auto;
+      z-index: 22;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(12, 23, 46, 0.95);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 197, 255, 0.32);
+      border-radius: 18px;
+      padding: 10px 13px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      transform: translateY(-150%);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+    }
+
+    #julos-notif.visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .notif-ico {
+      font-size: 22px;
+      flex-shrink: 0;
+      width: 38px;
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(30, 41, 59, 0.85);
+      border-radius: 11px;
+    }
+
+    .notif-copy {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .notif-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 1px;
+    }
+
+    .notif-body {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.3;
+    }
+
+    /* Main interactive smartphone viewport */
+    #julos-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      max-width: 440px;
+      margin: 0 auto;
+      border-radius: 24px;
+      background:
+        radial-gradient(circle at 50% 25%, rgba(30, 64, 110, 0.35), rgba(8, 17, 34, 0.78));
+      border: 1px solid rgba(148, 197, 255, 0.2);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      touch-action: manipulation;
+    }
+
+    /* Home Screen Hub */
+    #julos-home {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px 18px 14px;
+    }
+
+    .home-widget {
+      text-align: center;
+    }
+
+    .home-date {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #93c5fd;
+    }
+
+    .home-headline {
+      font-size: 18px;
+      font-weight: 800;
+      color: #f8fafc;
+      margin-top: 2px;
+    }
+
+    .home-prompt {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: #fde68a;
+    }
+
+    .home-app-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px 22px;
+      max-width: 300px;
+      width: 100%;
+      margin: auto;
+      padding: 10px 0;
+    }
+
+    .app-icon-btn {
+      position: relative;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 20px;
+      transition: transform 0.14s ease, opacity 0.2s ease;
+    }
+
+    .app-icon-btn:active {
+      transform: scale(0.93);
+    }
+
+    .app-tile-box {
+      position: relative;
+      width: 76px;
+      height: 76px;
+      border-radius: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 34px;
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .tile-photos {
+      background: linear-gradient(145deg, #f59e0b, #db2777);
+    }
+
+    .tile-messages {
+      background: linear-gradient(145deg, #0ea5e9, #2563eb);
+    }
+
+    .tile-settings {
+      background: linear-gradient(145deg, #475569, #1e293b);
+    }
+
+    .tile-swish {
+      background: linear-gradient(145deg, #10b981, #047857);
+    }
+
+    .app-icon-btn.locked-swish .app-tile-box {
+      filter: grayscale(0.75) brightness(0.65);
+    }
+
+    .app-icon-btn.cleared .app-tile-box {
+      opacity: 0.62;
+    }
+
+    .app-icon-btn.hopping .app-tile-box {
+      animation: iconHop 0.72s infinite ease-in-out;
+      box-shadow: 0 0 26px rgba(251, 191, 36, 0.55);
+    }
+
+    .app-icon-btn.hopping.swish-ready .app-tile-box {
+      box-shadow: 0 0 30px rgba(52, 211, 153, 0.75);
+    }
+
+    @keyframes iconHop {
+      0%, 100% { transform: translateY(0) scale(1); }
+      40% { transform: translateY(-9px) scale(1.06); }
+      70% { transform: translateY(-2px) scale(1.02); }
+    }
+
+    .app-notif-badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 10px rgba(239, 68, 68, 0.6);
+      border: 2px solid #091326;
+    }
+
+    .app-state-tag {
+      position: absolute;
+      bottom: -6px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(6, 78, 59, 0.96);
+      color: #a7f3d0;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid rgba(52, 211, 153, 0.5);
+    }
+
+    .app-state-tag.tag-locked {
+      background: rgba(15, 23, 42, 0.95);
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .app-icon-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+
+    /* Active Modular App Window */
+    #julos-app-window {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: rgba(8, 17, 34, 0.94);
+      overflow: hidden;
+    }
+
+    .app-window-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(15, 28, 52, 0.95);
+      border-bottom: 1px solid rgba(148, 197, 255, 0.16);
+    }
+
+    .app-window-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .app-window-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: #93c5fd;
+    }
+
+    #julos-app-mount {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .julos-app-inner {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .app-subheader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .app-subtitle {
+      font-size: 13px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .app-hint {
+      font-size: 11.5px;
+      color: #cbd5e1;
+      margin-top: 1px;
+    }
+
+    .app-hit-pill {
+      background: rgba(251, 146, 60, 0.18);
+      border: 1px solid rgba(251, 146, 60, 0.5);
+      color: #fed7aa;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-cleared-stamp {
+      position: absolute;
+      inset: auto 16px 16px 16px;
+      background: rgba(6, 78, 59, 0.96);
+      border: 1px solid rgba(52, 211, 153, 0.7);
+      color: #ecfdf5;
+      font-size: 14px;
+      font-weight: 800;
+      text-align: center;
+      padding: 12px;
+      border-radius: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      z-index: 5;
+    }
+
+    /* Photos App Styles */
+    .photos-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: repeat(3, 1fr);
+      gap: 9px;
+      min-height: 0;
+    }
+
+    .photo-tile {
+      position: relative;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      border-radius: 14px;
+      padding: 6px 8px;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .photo-month {
+      align-self: flex-start;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      background: rgba(0, 0, 0, 0.38);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .photo-art {
+      width: 100%;
+      max-width: 84px;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .photo-art svg {
+      width: 100%;
+      height: auto;
+      max-height: 54px;
+    }
+
+    .photo-caption {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+
+    .photo-spirit-peek {
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      font-size: 19px;
+      opacity: 0;
+      transform: translateY(10px) scale(0.7);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      pointer-events: none;
+    }
+
+    .photo-tile.haunted {
+      border-color: #fbbf24;
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
+      animation: photoShake 0.36s infinite ease-in-out;
+    }
+
+    .photo-tile.haunted .photo-spirit-peek {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .photo-tile.hit-flash {
+      background: #10b981 !important;
+    }
+
+    @keyframes photoShake {
+      0%, 100% { transform: rotate(0deg) scale(1.01); }
+      25% { transform: rotate(-2.2deg) scale(1.03); }
+      75% { transform: rotate(2.2deg) scale(1.03); }
+    }
+
+    /* Messages App Styles */
+    .chat-arena {
+      position: relative;
+      flex: 1;
+      background: rgba(12, 22, 42, 0.72);
+      border-radius: 16px;
+      padding: 20px 14px 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      cursor: crosshair;
+    }
+
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .chat-bubble {
+      max-width: 84%;
+      padding: 9px 12px;
+      border-radius: 16px;
+      font-size: 12.5px;
+      line-height: 1.35;
+      font-weight: 600;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+
+    .chat-bubble.from-ally {
+      align-self: flex-start;
+      background: rgba(30, 58, 138, 0.8);
+      color: #dbeafe;
+    }
+
+    .chat-bubble.from-spirit {
+      align-self: flex-end;
+      background: rgba(124, 45, 18, 0.86);
+      color: #ffedd5;
+    }
+
+    .chat-bubble.spirit-behind {
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.42);
+    }
+
+    .chat-spirit-target,
+    .settings-spirit-target {
+      position: absolute;
+      left: 50%;
+      top: 40%;
+      transform: translate(-50%, -50%);
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 2px solid rgba(251, 191, 36, 0.85);
+      background: radial-gradient(circle, rgba(251, 113, 133, 0.92), rgba(159, 18, 57, 0.9));
+      box-shadow: 0 0 22px rgba(251, 113, 133, 0.65);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 3;
+      padding: 0;
+    }
+
+    .chat-spirit-hat {
+      font-size: 16px;
+      line-height: 1;
+      margin-top: -6px;
+    }
+
+    .chat-spirit-face {
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .chat-spirit-target.hit-flash,
+    .settings-spirit-target.hit-flash {
+      background: #ffffff;
+      transform: translate(-50%, -50%) scale(1.18);
+    }
+
+    .chat-input-mock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(15, 23, 42, 0.85);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+
+    /* Settings App Styles */
+    .settings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(17, 30, 56, 0.85);
+      border: 1px solid rgba(148, 197, 255, 0.16);
+      border-radius: 14px;
+      padding: 8px 11px;
+    }
+
+    .setting-row.sabotaged {
+      background: rgba(127, 29, 29, 0.52);
+      border-color: rgba(251, 113, 133, 0.65);
+    }
+
+    .setting-row-slider {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+
+    .setting-slider-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .setting-info {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .setting-ico {
+      font-size: 19px;
+    }
+
+    .setting-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .setting-status {
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+
+    .ios-switch {
+      position: relative;
+      width: 50px;
+      height: 28px;
+      border-radius: 999px;
+      border: none;
+      background: #334155;
+      cursor: pointer;
+      padding: 2px;
+      transition: background 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .ios-knob {
+      display: block;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.18s ease;
+    }
+
+    .ios-switch.on-good {
+      background: #10b981;
+    }
+
+    .ios-switch.on-warn {
+      background: #f97316;
+    }
+
+    .ios-switch.on-good .ios-knob,
+    .ios-switch.on-warn .ios-knob {
+      transform: translateX(22px);
+    }
+
+    .mood-max-btn {
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #a7f3d0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .mood-max-btn.urgent {
+      background: #10b981;
+      color: #031525;
+    }
+
+    #slider-julstamning {
+      width: 100%;
+      accent-color: #34d399;
+      height: 20px;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .settings-arena {
+      position: relative;
+      flex: 1;
+      min-height: 108px;
+      background: rgba(10, 20, 40, 0.78);
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    .settings-shield-note {
+      position: absolute;
+      top: 7px;
+      left: 10px;
+      right: 10px;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #fde68a;
+      pointer-events: none;
+    }
+
+    .settings-shield-note.vulnerable {
+      color: #6ee7b7;
+    }
+
+    .settings-spirit-shield {
+      position: absolute;
+      inset: -7px;
+      border-radius: 50%;
+      border: 2.5px dashed #38bdf8;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .settings-spirit-target.shielded .settings-spirit-shield {
+      opacity: 1;
+      animation: spinRing 2.2s linear infinite;
+    }
+
+    .settings-spirit-target.shield-bounce {
+      transform: translate(-50%, -50%) scale(1.14);
+    }
+
+    @keyframes spinRing {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Swish Final App Styles */
+    .swish-app {
+      justify-content: space-between;
+      align-items: center;
+      text-align: center;
+      background: radial-gradient(circle at 50% 45%, rgba(16, 185, 129, 0.24), transparent 68%);
+    }
+
+    .swish-header-card {
+      width: 100%;
+      background: rgba(6, 78, 59, 0.55);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      border-radius: 16px;
+      padding: 10px 12px;
+    }
+
+    .swish-brand-badge {
+      font-size: 14px;
+      font-weight: 800;
+      color: #a7f3d0;
+    }
+
+    .swish-sub {
+      font-size: 12px;
+      color: #ecfdf5;
+      margin-top: 3px;
+    }
+
+    .swish-vortex-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .swish-target-ring {
+      position: relative;
+      width: 166px;
+      height: 166px;
+      border-radius: 50%;
+      border: none;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.35), rgba(6, 78, 59, 0.65));
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 38px rgba(16, 185, 129, 0.45);
+    }
+
+    .swish-ring-outer {
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      border: 4px dashed #34d399;
+      animation: spinRing 5s linear infinite;
+    }
+
+    .swish-ring-inner {
+      position: absolute;
+      inset: 22px;
+      border-radius: 50%;
+      border: 3px solid rgba(167, 243, 208, 0.7);
+      animation: spinRing 3s linear infinite reverse;
+    }
+
+    .swish-cornered-spirit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+    }
+
+    .swish-target-ring.capturing .swish-cornered-spirit {
+      transform: scale(0.05) rotate(540deg) !important;
+      opacity: 0;
+    }
+
+    .swish-lock-cta {
+      width: 100%;
+      border: none;
+      border-radius: 16px;
+      padding: 14px;
+      font-size: 15px;
+      font-weight: 800;
+      background: linear-gradient(135deg, #34d399, #10b981);
+      color: #022c22;
+      cursor: pointer;
+      box-shadow: 0 10px 24px rgba(16, 185, 129, 0.35);
+    }
+
+    /* Bottom Glöggpil Launcher Dock in Jul-OS */
+    .julos-dock {
+      width: 100%;
+      max-width: 440px;
+      margin: 8px auto 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(251, 146, 60, 0.4);
+      border-radius: 18px;
+      padding: 9px 14px;
+    }
+
+    .dock-weapon {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fed7aa;
+    }
+
+    .dock-orb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fef08a, #fb7185);
+      box-shadow: 0 0 10px #fbbf24;
+    }
+
+    .dock-sub {
+      font-size: 11.5px;
+      color: #cbd5e1;
     }
 
     /* ==================== OVERLAYS (START / VICTORY) ==================== */
     .overlay {
       position: absolute;
       inset: 0;
-      z-index: 25;
+      z-index: 30;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: calc(18px + var(--safe-top)) calc(16px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(16px + var(--safe-left));
-      background: radial-gradient(circle at 50% 25%, rgba(16, 36, 74, 0.82), rgba(4, 9, 22, 0.94));
+      background: radial-gradient(circle at 50% 25%, rgba(16, 36, 74, 0.86), rgba(4, 9, 22, 0.96));
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-    }
-
-    .overlay.hidden {
-      display: none;
     }
 
     .card {
@@ -372,51 +1320,53 @@
       background: var(--glass-strong);
       border: 1px solid rgba(148, 197, 255, 0.28);
       border-radius: 24px;
-      padding: 24px 20px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      padding: 22px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
       text-align: center;
-    }
-
-    .badge {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #7dd3fc;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      border-radius: 999px;
-      padding: 4px 10px;
-      margin-bottom: 10px;
     }
 
     .card h1 {
       margin: 0 0 8px;
-      font-size: 24px;
-      line-height: 1.2;
+      font-size: 23px;
+      line-height: 1.22;
+      letter-spacing: -0.01em;
+      color: #f8fafc;
+    }
+
+    .card h2.victory-heading {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.25;
       color: #f8fafc;
     }
 
     .card p.lead {
-      margin: 0 0 16px;
+      margin: 0 0 15px;
       font-size: 14px;
       line-height: 1.45;
       color: #cbd5e1;
     }
 
+    .phase-tag {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #7dd3fc;
+      margin-bottom: 6px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
     .rules-list {
       list-style: none;
-      margin: 0 0 20px;
-      padding: 0;
+      margin: 0 0 18px;
+      padding: 12px 14px;
       text-align: left;
       display: flex;
       flex-direction: column;
       gap: 9px;
-      background: rgba(15, 23, 42, 0.55);
+      background: rgba(15, 23, 42, 0.58);
       border: 1px solid rgba(148, 163, 184, 0.16);
       border-radius: 16px;
-      padding: 13px 14px;
       font-size: 13px;
       line-height: 1.4;
       color: #e2e8f0;
@@ -447,7 +1397,7 @@
       font-size: 15px;
       font-weight: 700;
       cursor: pointer;
-      transition: transform 0.1s ease, filter 0.15s ease;
+      transition: transform 0.1s ease;
     }
 
     .cta-btn:active {
@@ -457,11 +1407,11 @@
     .cta-primary {
       background: linear-gradient(135deg, #10b981, #0ea5e9);
       color: #031525;
-      box-shadow: 0 10px 26px rgba(14, 165, 233, 0.3);
+      box-shadow: 0 10px 26px rgba(14, 165, 233, 0.28);
     }
 
     .cta-secondary {
-      background: rgba(30, 41, 59, 0.9);
+      background: rgba(30, 41, 59, 0.92);
       color: #e2e8f0;
       border: 1px solid rgba(148, 163, 184, 0.35);
     }
@@ -473,7 +1423,6 @@
       line-height: 1.35;
     }
 
-    /* Victory stats */
     .stats-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -482,7 +1431,7 @@
     }
 
     .stat-box {
-      background: rgba(15, 23, 42, 0.65);
+      background: rgba(15, 23, 42, 0.68);
       border: 1px solid rgba(148, 163, 184, 0.2);
       border-radius: 14px;
       padding: 11px 10px;
@@ -508,25 +1457,21 @@
       left: calc(10px + var(--safe-left));
       bottom: calc(10px + var(--safe-bottom));
       max-width: 430px;
-      max-height: 78dvh;
+      max-height: 80dvh;
       margin: 0 auto;
-      z-index: 40;
-      background: rgba(7, 15, 32, 0.95);
+      z-index: 45;
+      background: rgba(7, 15, 32, 0.96);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(56, 189, 248, 0.38);
+      border: 1px solid rgba(148, 197, 255, 0.32);
       border-radius: 22px;
-      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.68);
+      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
       display: flex;
       flex-direction: column;
       overflow: hidden;
       pointer-events: auto;
       user-select: text;
       -webkit-user-select: text;
-    }
-
-    #trim-panel.hidden {
-      display: none;
     }
 
     .trim-header {
@@ -559,13 +1504,13 @@
       padding: 14px 16px 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
     }
 
     .slider-item {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
 
     .slider-head {
@@ -593,7 +1538,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px 10px;
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(148, 163, 184, 0.2);
       border-radius: 12px;
       padding: 10px 12px;
@@ -606,9 +1551,13 @@
       color: #7dd3fc;
     }
 
+    .debug-full {
+      grid-column: 1 / -1;
+    }
+
     .trim-actions {
       display: grid;
-      grid-template-columns: 1.4fr 1fr;
+      grid-template-columns: 1.3fr 1fr;
       gap: 8px;
     }
 
@@ -619,6 +1568,13 @@
       font-weight: 700;
       cursor: pointer;
       border: 1px solid transparent;
+    }
+
+    #btn-skip-act2 {
+      width: 100%;
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fde68a;
     }
 
     #btn-copy-config {
@@ -662,104 +1618,215 @@
   </style>
 </head>
 <body>
-  <div id="app">
+  <main id="app">
     <video id="camera-feed" autoplay playsinline muted></video>
     <canvas id="game-canvas"></canvas>
 
-    <!-- Active Game HUD -->
-    <div id="hud" class="hidden">
+    <!-- ==================== ACT 1 HUD (AR / 2D STEALTH WALK) ==================== -->
+    <div id="hud-act1" class="hidden">
       <div class="hud-top">
         <div class="hud-bar">
           <div class="hud-group">
             <div class="pill pill-timer" id="hud-timer">00:00</div>
-            <div class="pill pill-phase" id="hud-stage">Etapp 1/3</div>
+            <div class="pill pill-act" id="hud-act-pill">Akt 1 · Smyg</div>
           </div>
           <div class="hud-group">
-            <button type="button" class="pill pill-btn" id="btn-recenter" title="Nollställ Swish-portalen rakt fram">🌀 Portal här</button>
-            <button type="button" class="pill pill-btn pill-mode" id="btn-mode" title="Växla mellan AR och 2D-soffläge">2D</button>
+            <button type="button" class="pill pill-btn" id="btn-recenter" title="Nollställ kompassriktning">🧭 0°</button>
+            <button type="button" class="pill pill-btn pill-mode" id="btn-mode" title="Växla mellan AR och 2D-soffläge">🛋️ 2D</button>
             <button type="button" class="pill pill-btn" id="btn-mute" title="Ljud på/av" aria-label="Ljud på/av">🔊</button>
             <button type="button" class="pill pill-btn" id="btn-trim" title="Öppna Trim-panel" aria-label="Öppna Trim-panel">⚙️</button>
           </div>
         </div>
 
-        <div id="status-banner">Skjut glöggpilar framför anden för att lugna stökigheten under 30 %!</div>
+        <div id="status-banner">Vänd dig mot gröna riktningen och smyg lugnt framåt!</div>
 
-        <div id="frost-bar-wrap">
-          <div class="frost-label-row">
-            <span>❄️ Rimfrostbubbla</span>
-            <span id="frost-pct">100%</span>
+        <div class="distance-card">
+          <div class="distance-head">
+            <span id="distance-steps-lbl">👣 Steg: 0</span>
+            <span id="distance-val">4.5 m kvar</span>
           </div>
-          <div class="frost-track">
-            <div id="frost-fill"></div>
+          <div class="meter-track">
+            <div id="distance-fill"></div>
           </div>
         </div>
       </div>
 
-      <!-- Lower-third one-handed thumb zone -->
       <div class="hud-bottom">
-        <div class="control-row">
-          <button type="button" class="action-btn" id="btn-dart">
-            <span id="btn-dart-label">🍷 Glöggpil</span>
-            <small id="btn-dart-sub">Skjut framför anden</small>
+        <div class="act1-controls">
+          <button type="button" class="action-btn" id="btn-step">
+            <span>👣 Smyg ett steg</span>
+            <small id="btn-step-sub">Gå närmare i grön riktning</small>
           </button>
-          <button type="button" class="action-btn" id="btn-frost">
-            <span id="btn-frost-label">❄️ Rimfroststråle</span>
-            <small id="btn-frost-sub">Sänk stökighet &lt; 30%</small>
+          <button type="button" class="action-btn" id="btn-suck">
+            <div id="suck-progress-fill"></div>
+            <span id="btn-suck-label">🌀 Sug in i mobilen</span>
+            <small id="btn-suck-sub">Kom under 0.8 m först</small>
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Start Screen -->
+    <!-- ==================== ACT 2: JUL-OS ("MOBIL-I-MOBILEN") ==================== -->
+    <section id="julos-shell" class="hidden" aria-label="Jul-OS Mobilskärm">
+      <header class="julos-statusbar">
+        <div class="julos-status-left">
+          <span id="julos-clock">19:42</span>
+          <span class="julos-carrier">Jul-OS</span>
+        </div>
+        <div class="julos-status-right">
+          <span id="julos-net-status">📶 5G</span>
+          <span class="julos-battery" id="julos-battery">94% 🔋</span>
+          <button type="button" class="julos-mini-btn" id="btn-julos-mute" aria-label="Ljud på/av">🔊</button>
+          <button type="button" class="julos-mini-btn" id="btn-julos-trim" aria-label="Öppna Trim-panel">⚙️</button>
+        </div>
+      </header>
+
+      <div class="julos-rowdy-card">
+        <div class="julos-rowdy-top">
+          <span>👻 Andens stökighet</span>
+          <div class="julos-rowdy-meta">
+            <span id="julos-rowdy-pct">100%</span>
+            <span>·</span>
+            <span id="julos-timer">00:00</span>
+          </div>
+        </div>
+        <div class="meter-track">
+          <div id="julos-rowdy-fill"></div>
+        </div>
+      </div>
+
+      <!-- Sliding push notification banner -->
+      <div id="julos-notif" role="status" aria-live="polite">
+        <div class="notif-ico" id="notif-ico">👻</div>
+        <div class="notif-copy">
+          <div class="notif-title" id="notif-title">Swish-anden</div>
+          <div class="notif-body" id="notif-body">Haha, du tar mig aldrig!</div>
+        </div>
+      </div>
+
+      <div id="julos-viewport">
+        <!-- Home Screen Hub -->
+        <div id="julos-home">
+          <div class="home-widget">
+            <div class="home-date">24 DECEMBER · JULKLAPPSJAKT</div>
+            <div class="home-headline">Fånga anden i Jul-OS</div>
+            <div class="home-prompt" id="julos-home-prompt">🍷 Skjut 1 glöggpil på anden på hemskärmen!</div>
+          </div>
+
+          <div class="home-app-grid">
+            <button type="button" class="app-icon-btn" id="app-icon-photos" data-app="photos">
+              <div class="app-tile-box tile-photos">
+                <span>🖼️</span>
+                <span class="app-notif-badge hidden" id="badge-photos">1</span>
+                <span class="app-state-tag hidden" id="tag-photos">✅ Rensad</span>
+              </div>
+              <span class="app-icon-label">Bilder</span>
+            </button>
+
+            <button type="button" class="app-icon-btn" id="app-icon-messages" data-app="messages">
+              <div class="app-tile-box tile-messages">
+                <span>💬</span>
+                <span class="app-notif-badge hidden" id="badge-messages">1</span>
+                <span class="app-state-tag hidden" id="tag-messages">✅ Rensad</span>
+              </div>
+              <span class="app-icon-label">Meddelanden</span>
+            </button>
+
+            <button type="button" class="app-icon-btn" id="app-icon-settings" data-app="settings">
+              <div class="app-tile-box tile-settings">
+                <span>⚙️</span>
+                <span class="app-notif-badge hidden" id="badge-settings">1</span>
+                <span class="app-state-tag hidden" id="tag-settings">✅ Rensad</span>
+              </div>
+              <span class="app-icon-label">Inställningar</span>
+            </button>
+
+            <button type="button" class="app-icon-btn locked-swish" id="app-icon-swish" data-app="swish">
+              <div class="app-tile-box tile-swish">
+                <span>💚</span>
+                <span class="app-notif-badge hidden" id="badge-swish">1</span>
+                <span class="app-state-tag tag-locked" id="tag-swish">🔒 Låst</span>
+              </div>
+              <span class="app-icon-label">Swish</span>
+            </button>
+          </div>
+
+          <div class="note-small" style="text-align:center; margin:0;">
+            Rensa Bilder, Meddelanden &amp; Inställningar för att låsa upp Swish-fällan!
+          </div>
+        </div>
+
+        <!-- Modular App Container -->
+        <div id="julos-app-window" class="hidden">
+          <div class="app-window-bar">
+            <div class="app-window-title" id="active-app-title">🖼️ Bilder</div>
+            <div class="app-window-tag" id="active-app-tag">Rensa med 2 glöggpilar</div>
+          </div>
+          <div id="julos-app-mount"></div>
+        </div>
+      </div>
+
+      <footer class="julos-dock">
+        <div class="dock-weapon">
+          <span class="dock-orb"></span>
+          <span id="julos-dock-title">🍷 Glöggpilar redo</span>
+        </div>
+        <div class="dock-sub" id="julos-dock-sub">Tryck på anden för att skjuta!</div>
+      </footer>
+    </section>
+
+    <canvas id="fx-canvas"></canvas>
+
+    <!-- ==================== START SCREEN ==================== -->
     <section id="start-screen" class="overlay">
       <div class="card">
-        <div class="badge">Fas 1b · Smyg, Jakt &amp; Balans-stråle</div>
+        <div class="phase-tag">Fas 1c · 2-aktsdesign</div>
         <h1>🎅 Fånga Swish-anden</h1>
         <p class="lead">
-          Smyg fram i dimman, lugna anden med glöggpilar och balansera rimfroststrålen i Sweet Spot förbi värmehindren in i Swish-portalen!
+          Smyg fram i rummet och sug in den förrymda julklappsanden i mobilen — jaga den sedan mellan apparna i Jul-OS!
         </p>
 
         <ul class="rules-list">
-          <li><span class="ico">🫥</span><span><strong>Smygläge:</strong> Håll siktet lugnt nära rimfrostskuggan (~0,8 s) — viftar du för snabbt glider den undan i dimman.</span></li>
-          <li><span class="ico">🍷</span><span><strong>Glöggpilar:</strong> Sikta i andens båge eller pausfönster! Träff sänker stökigheten tills Rimfroststrålen tänds (&lt; 30 %).</span></li>
-          <li><span class="ico">❄️</span><span><strong>Balans-stråle:</strong> Håll strålen i gröna Sweet Spot (lagom försprång) och parera andens sidoryck förbi värmehindren in i portalen (1/3–3/3).</span></li>
+          <li><span class="ico">👣</span><span><strong>Akt 1 (AR-smyg):</strong> Vänd dig mot gröna signalen och ta 5–8 lugna steg framåt (&lt; 0.8 m). Skaka inte mobilen — då skräms anden bakåt!</span></li>
+          <li><span class="ico">🌀</span><span><strong>Sug in i mobilen:</strong> Håll inne <em>Sug in i mobilen</em> (~2 s) när du är nära för att dra in anden genom skärmen.</span></li>
+          <li><span class="ico">📱</span><span><strong>Akt 2 (Jul-OS):</strong> Skjut glöggpilar genom Bilder, Meddelanden &amp; Inställningar ner till 0 % stökighet och lås Swish-fällan!</span></li>
         </ul>
 
         <div class="btn-stack">
-          <button type="button" class="cta-btn cta-primary" id="btn-start-ar">📷 Starta AR-skanner (Kamera + Gyro)</button>
-          <button type="button" class="cta-btn cta-secondary" id="btn-start-2d">🛋️ Starta 2D-soffläge (Svep med tummen)</button>
+          <button type="button" class="cta-btn cta-primary" id="btn-start-ar">📷 Starta i AR (Kamera + Stegräknare)</button>
+          <button type="button" class="cta-btn cta-secondary" id="btn-start-2d">🛋️ Starta 2D-soffläge (Utan att resa dig)</button>
         </div>
         <p class="note-small">
-          Om kamera eller gyroskop nekas växlar spelet automatiskt till 2D-soffläge. Öppna i Safari/Chrome (ej inbyggd app-webbläsare) för AR.
+          Soffläget har knappen <strong>👣 Smyg ett steg</strong> så hela spelet kan spelas med en tumme.
         </p>
       </div>
     </section>
 
-    <!-- Victory Screen -->
+    <!-- ==================== VICTORY SCREEN ==================== -->
     <section id="victory-screen" class="overlay hidden">
       <div class="card">
-        <div class="badge">Uppdrag slutfört</div>
-        <h1>🎉 Fångad!</h1>
+        <div class="phase-tag">Swish-fällan låst</div>
+        <h2 class="victory-heading">🎉 Fångad och på väg! Kolla din riktiga Swish-app. God Jul!</h2>
         <p class="lead">
-          Swish-portalen är fulladdad (3/3)! God Jul — håll utkik i Swish-appen!
+          Swish-anden är infångad i Jul-OS och julklappen är på väg!
         </p>
 
         <div class="stats-grid">
           <div class="stat-box">
             <div class="stat-val" id="stat-time">00:00</div>
-            <div class="stat-lbl">Tid</div>
+            <div class="stat-lbl">Total tid</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="stat-steps">0</div>
+            <div class="stat-lbl">Steg i Akt 1</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="stat-hits">0</div>
-            <div class="stat-lbl">Pilträffar</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-val" id="stat-melts">0</div>
-            <div class="stat-lbl">Smälta försök</div>
+            <div class="stat-lbl">Glöggpilsträffar</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="stat-mode">2D</div>
-            <div class="stat-lbl">Spelläge</div>
+            <div class="stat-lbl">AR/2D-läge</div>
           </div>
         </div>
 
@@ -770,27 +1837,53 @@
       </div>
     </section>
 
-    <!-- Collapsible Trim Panel -->
+    <!-- ==================== COLLAPSIBLE TRIM PANEL (⚙️) ==================== -->
     <aside id="trim-panel" class="hidden" aria-label="Trim-panel">
       <div class="trim-header">
         <h2>⚙️ Trim-panel &amp; Sensor-debug</h2>
         <button type="button" class="icon-close" id="btn-close-trim">Stäng ✕</button>
       </div>
       <div class="trim-body">
+        <button type="button" class="trim-btn" id="btn-skip-act2">⏭ Hoppa till Akt 2 (Jul-OS)</button>
+
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-gyroSmoothing">Mjukt gyro 1€ (<code>gyroSmoothing</code>)</label>
-            <span class="slider-val" id="val-gyroSmoothing">0.55</span>
+            <label for="slider-startDistance">Startavstånd Akt 1 (<code>startDistance</code>)</label>
+            <span class="slider-val" id="val-startDistance">4.5 m</span>
           </div>
-          <input id="slider-gyroSmoothing" type="range" min="0.1" max="1" step="0.05" value="0.55">
+          <input id="slider-startDistance" type="range" min="1.5" max="9" step="0.5" value="4.5">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-stealthLockTime">Smyglås-tid (<code>stealthLockTime</code>)</label>
-            <span class="slider-val" id="val-stealthLockTime">0.8 s</span>
+            <label for="slider-stepSize">Steglängd (<code>stepSize</code>)</label>
+            <span class="slider-val" id="val-stepSize">0.65 m</span>
           </div>
-          <input id="slider-stealthLockTime" type="range" min="0.4" max="2" step="0.1" value="0.8">
+          <input id="slider-stepSize" type="range" min="0.25" max="1.5" step="0.05" value="0.65">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-shakeLimit">Skakgräns skrämsel (<code>shakeLimit</code>)</label>
+            <span class="slider-val" id="val-shakeLimit">14 m/s²</span>
+          </div>
+          <input id="slider-shakeLimit" type="range" min="6" max="30" step="1" value="14">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-suckDuration">Insugningstid (<code>suckDuration</code>)</label>
+            <span class="slider-val" id="val-suckDuration">2 s</span>
+          </div>
+          <input id="slider-suckDuration" type="range" min="0.8" max="4.5" step="0.2" value="2">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-hitsToCapture">Pilträffar Akt 2 (<code>hitsToCapture</code>)</label>
+            <span class="slider-val" id="val-hitsToCapture">7</span>
+          </div>
+          <input id="slider-hitsToCapture" type="range" min="4" max="12" step="1" value="7">
         </div>
 
         <div class="slider-item">
@@ -801,69 +1894,12 @@
           <input id="slider-dartSpeed" type="range" min="2" max="8" step="0.5" value="4">
         </div>
 
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-calmPerHit">Lugn per träff (<code>calmPerHit</code>)</label>
-            <span class="slider-val" id="val-calmPerHit">32%</span>
-          </div>
-          <input id="slider-calmPerHit" type="range" min="15" max="50" step="1" value="32">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-tensionSweetMin">Sweet Spot min (<code>tensionSweetMin</code>)</label>
-            <span class="slider-val" id="val-tensionSweetMin">10°</span>
-          </div>
-          <input id="slider-tensionSweetMin" type="range" min="5" max="18" step="1" value="10">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-tensionSweetMax">Sweet Spot max (<code>tensionSweetMax</code>)</label>
-            <span class="slider-val" id="val-tensionSweetMax">22°</span>
-          </div>
-          <input id="slider-tensionSweetMax" type="range" min="14" max="34" step="1" value="22">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-pullResistance">Sidoryck / motstånd (<code>pullResistance</code>)</label>
-            <span class="slider-val" id="val-pullResistance">0.65</span>
-          </div>
-          <input id="slider-pullResistance" type="range" min="0.2" max="1.2" step="0.05" value="0.65">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-frostDuration">Rimfrost-tid (<code>frostDuration</code>)</label>
-            <span class="slider-val" id="val-frostDuration">14 s</span>
-          </div>
-          <input id="slider-frostDuration" type="range" min="6" max="25" step="1" value="14">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-totalStages">Antal etapper (<code>totalStages</code>)</label>
-            <span class="slider-val" id="val-totalStages">3</span>
-          </div>
-          <input id="slider-totalStages" type="range" min="1" max="5" step="1" value="3">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-obstacleCount">Värmehinder (<code>obstacleCount</code>)</label>
-            <span class="slider-val" id="val-obstacleCount">5 st</span>
-          </div>
-          <input id="slider-obstacleCount" type="range" min="2" max="10" step="1" value="5">
-        </div>
-
         <div class="debug-grid" id="sensor-debug">
           <div>Läge: <b id="dbg-mode">2D</b></div>
-          <div>Gyro: <b id="dbg-gyro">Nej</b></div>
-          <div>Yaw: <b id="dbg-yaw">0.0°</b></div>
-          <div>Pitch: <b id="dbg-pitch">0.0°</b></div>
-          <div>Sikt-fart: <b id="dbg-speed">0 °/s</b></div>
-          <div>Ande: <b id="dbg-spirit">hyper (100%)</b></div>
+          <div>Gyro/Steg-sensor: <b id="dbg-sensors">Nej / Nej</b></div>
+          <div>Yaw / Pitch: <b id="dbg-angles">0.0° / 0.0°</b></div>
+          <div>Status: <b id="dbg-act">Akt 1</b></div>
+          <div class="debug-full">Accel / Steg: <b id="dbg-accel">0.0 m/s² (topp 0.0) · 0 steg</b></div>
         </div>
 
         <div class="trim-actions">
@@ -877,7 +1913,7 @@
         </div>
       </div>
     </aside>
-  </div>
+  </main>
 
   <script type="module" src="./main.js"></script>
 </body>
