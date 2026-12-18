@@ -17,6 +17,47 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
+/**
+ * 1€ (One Euro) adaptive low-pass filter:
+ * Suppresses micro-jitter when still/slow, follows fast turns with near-zero lag.
+ */
+class OneEuroFilter {
+  constructor(minCutoff = 1.4, beta = 0.06, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this._xPrev = null;
+    this._dxPrev = 0;
+  }
+
+  reset(value = 0) {
+    this._xPrev = value;
+    this._dxPrev = 0;
+  }
+
+  _alpha(dt, cutoff) {
+    const tau = 1 / (2 * Math.PI * Math.max(0.01, cutoff));
+    return 1 / (1 + tau / dt);
+  }
+
+  filter(x, dt, minCutoff = this.minCutoff, beta = this.beta) {
+    if (this._xPrev === null) {
+      this._xPrev = x;
+      this._dxPrev = 0;
+      return x;
+    }
+    const dx = (x - this._xPrev) / dt;
+    const aD = this._alpha(dt, this.dCutoff);
+    const edx = aD * dx + (1 - aD) * this._dxPrev;
+    const cutoff = minCutoff + beta * Math.abs(edx);
+    const aX = this._alpha(dt, cutoff);
+    const xHat = aX * x + (1 - aX) * this._xPrev;
+    this._xPrev = xHat;
+    this._dxPrev = edx;
+    return xHat;
+  }
+}
+
 export class SensorController {
   /**
    * @param {object} options
@@ -33,6 +74,8 @@ export class SensorController {
     this.yaw = 0; // 0..360, trap sits at 0
     this.pitch = 0; // -35..+35
     this.angularSpeed = 0; // deg/s (smoothed)
+    this.gyroSmoothing = 0.55; // 0.1..1.0 (controls 1€ minCutoff)
+    this.deadzoneDeg = 0.3;
 
     this.hasGyro = false;
     this.hasCamera = false;
@@ -45,6 +88,13 @@ export class SensorController {
     this._yawOffset = null;
     this._targetYaw = 0;
     this._targetPitch = 0;
+    this._dzYaw = 0;
+    this._dzPitch = 0;
+
+    // 1€ filters for unwrapped yaw and pitch
+    this._yawFilter = new OneEuroFilter(1.5, 0.06, 1.0);
+    this._pitchFilter = new OneEuroFilter(1.5, 0.06, 1.0);
+    this._unwrappedYaw = 0;
 
     // Previous frame view for angular velocity
     this._prevYaw = 0;
@@ -155,6 +205,10 @@ export class SensorController {
     this.onModeChange({ mode: '2d', reason: reason || undefined });
   }
 
+  setGyroSmoothing(val) {
+    this.gyroSmoothing = clamp(Number(val) || 0.55, 0.1, 1.0);
+  }
+
   /**
    * Sets current facing direction as 0° (Swish trap straight ahead).
    */
@@ -172,11 +226,16 @@ export class SensorController {
       this._prevYaw = 0;
       this._prevPitch = 0;
     }
+    this._dzYaw = this._targetYaw;
+    this._dzPitch = this._targetPitch;
+    this._unwrappedYaw = 0;
+    this._yawFilter.reset(0);
+    this._pitchFilter.reset(this.pitch);
     this.angularSpeed = 0;
   }
 
   /**
-   * Call once per animation frame. Smooths sensor data and updates angularSpeed.
+   * Call once per animation frame. Smooths sensor data with 1€ filter + deadzone and updates angularSpeed.
    * @param {number} dt Delta time in seconds
    */
   update(dt) {
@@ -200,15 +259,28 @@ export class SensorController {
       }
     }
 
-    // Smooth circular interpolation for yaw + linear interpolation for pitch
-    const smoothRate = this.mode === 'ar' && this.hasGyro ? 15 : 22;
-    const alpha = 1 - Math.exp(-safeDt * smoothRate);
+    // Small deadzone (~0.3°) to eliminate stationary sensor micro-jitter
+    const dzYawDiff = shortestAngleDiff(this._dzYaw, this._targetYaw);
+    const dzPitchDiff = this._targetPitch - this._dzPitch;
+    if (Math.hypot(dzYawDiff, dzPitchDiff) >= this.deadzoneDeg) {
+      this._dzYaw = this._targetYaw;
+      this._dzPitch = this._targetPitch;
+    }
 
-    const dYawTarget = shortestAngleDiff(this.yaw, this._targetYaw);
-    this.yaw = wrapAngle360(this.yaw + dYawTarget * alpha);
-    this.pitch = clamp(this.pitch + (this._targetPitch - this.pitch) * alpha, -35, 35);
+    // 1€ adaptive filtering: higher gyroSmoothing -> lower minCutoff (calmer when still),
+    // while beta keeps fast turns responsive without lag.
+    const isArGyro = this.mode === 'ar' && this.hasGyro;
+    const minCutoff = isArGyro
+      ? 2.8 - this.gyroSmoothing * 2.15 // 0.65 .. 2.58 Hz
+      : 4.5 - this.gyroSmoothing * 2.2; // crisp 2D touch/keyboard feel
+    const beta = isArGyro ? 0.065 : 0.09;
 
-    // Measure actual angular speed (deg/s) for Valla vs. Panik mechanic
+    const unwrappedTargetYaw = this._unwrappedYaw + shortestAngleDiff(wrapAngle360(this._unwrappedYaw), this._dzYaw);
+    this._unwrappedYaw = this._yawFilter.filter(unwrappedTargetYaw, safeDt, minCutoff, beta);
+    this.yaw = wrapAngle360(this._unwrappedYaw);
+    this.pitch = clamp(this._pitchFilter.filter(this._dzPitch, safeDt, minCutoff, beta), -35, 35);
+
+    // Measure actual angular speed (deg/s) for Stealth calm-hand & Tow tension mechanics
     const stepYaw = shortestAngleDiff(this._prevYaw, this.yaw);
     const stepPitch = this.pitch - this._prevPitch;
     const instantSpeed = Math.hypot(stepYaw, stepPitch) / safeDt;

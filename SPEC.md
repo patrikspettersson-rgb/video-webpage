@@ -83,16 +83,20 @@ Spelet bygger på en direkt, iterativ slalom- och fångstloop som är rolig solo
 ## Status & Beslutslogg
 
 ### Aktuell fas
-* **Fas 1 (Ny spelmekanik i Greybox — Glöggpilar, Rimfroststråle, Värmehinder & Swish-portal):** Implementerad i `ar-test/`, lokalt verifierad i 2D-soffläge och redo för mobiltest på GitHub Pages.
+* **Fas 1b (Spelkänsla & finess — 1€-filter, 4-stegsrytm `STEALTH → HUNT → TOW_BALANCE → PORTAL` & Balans-stråle):** Implementerad i `ar-test/`, lokalt verifierad i 2D-soffläge och redo för mobiltest på GitHub Pages.
 
-### Default-parametrar (`ar-test/game.js` — v1.0)
+### Default-parametrar (`ar-test/game.js` — v1.1)
 ```json
 {
   "totalStages": 3,
+  "gyroSmoothing": 0.55,
+  "stealthLockTime": 0.8,
   "dartSpeed": 4,
   "calmPerHit": 32,
+  "tensionSweetMin": 10,
+  "tensionSweetMax": 22,
+  "pullResistance": 0.65,
   "frostDuration": 14,
-  "towElasticity": 22,
   "obstacleCount": 5
 }
 ```
@@ -113,3 +117,10 @@ Spelet bygger på en direkt, iterativ slalom- och fångstloop som är rolig solo
   * Bytte ut ljusbarriärer, panik-skrämsel och fällzonen i `ar-test/game.js` mot stökighetsmätare (0–100 %), **Glöggpilar** (`~0,25 s` flygtid, kryddpuff, sänker stökighet ~32 %), **Rimfroststråle** (tänds `< 30 %`, elastiskt koppel, cirkelmätare för tining, Lås/Släpp-toggle i 2D, håll-inne i AR), **Värmehinder** (smälter rimfrosten med fräsande ljud) samt **3-etappers Swish-portal** (`1/3 → 2/3 → 3/3`).
   * Uppdaterade `ar-test/audio.js` med Web Audio-syntes för glöggpil (avfyrning + träff), rimfroststråle (isigt surr), smältande värmehinder (fräsande ljud) och portal-mål (1/3, 2/3, 3/3).
   * Uppdaterade `ar-test/main.js` och `ar-test/index.html` med nya 360°-effekter, miniradar (portal + ande + hinder), vinststatistik (tid, pilträffar, smälta försök, läge) och Trim-panel (`totalStages`, `dartSpeed`, `calmPerHit`, `frostDuration`, `towElasticity`, `obstacleCount`).
+* **2026-12-18 — ORDER #002: Fas 1b (Mjukt gyro, Smygläge, Jakt & Balans-stråle):**
+  * Införde **1€-filter** (adaptiv lågpassfiltrering) + `~0,3°` dödzon i `ar-test/sensors.js` samt fjäderdämpade rörelser och korta, distinkta skärmskakningar i `ar-test/game.js`.
+  * Byggde **4-stegsrytm per etapp** (`STEALTH → HUNT → TOW_BALANCE → PORTAL`):
+    * `STEALTH`: Skimrande rimfrostskugga, lugn-hand-cirkel runt siktet (blå vid lugn, blinkar gult vid hetsig rörelse då skuggan glider undan), ~0,8 s stillalåsning avslöjar anden.
+    * `HUNT`: Läsbara bågar med gnistspår och ~0,55 s pausfönster mellan rycken, ~60 ms hit-flash + vingel-animation vid pilträff, samt sidoryck + "Swoosh" vid nära pilmiss.
+    * `TOW_BALANCE`: **3-zons spänning** runt siktet (för slak blå/grå, grön Sweet Spot `10°–22°`, röd översträckning) + **gyro-motvikt** med balansmarkör på strålbågen.
+  * Uppdaterade `ar-test/audio.js` (dova smyg-pulser, avslöjandeklang, "Swoosh"-miss, krispigare träff, dynamiskt strålljud per zon) samt `ar-test/main.js` + `ar-test/index.html` (visuella effekter, 10 Trim-sliders inkl. `gyroSmoothing`, `stealthLockTime`, `tensionSweetMin`, `tensionSweetMax`, `pullResistance`).

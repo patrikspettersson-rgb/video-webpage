@@ -713,16 +713,16 @@
     <!-- Start Screen -->
     <section id="start-screen" class="overlay">
       <div class="card">
-        <div class="badge">Fas 1 · Glöggpilar &amp; Rimfrost-slalom</div>
+        <div class="badge">Fas 1b · Smyg, Jakt &amp; Balans-stråle</div>
         <h1>🎅 Fånga Swish-anden</h1>
         <p class="lead">
-          Swish-anden är hyperaktiv! Lugna den med glöggpilar, lås den med rimfrost och kör slalom förbi värmehindren in i Swish-portalen.
+          Smyg fram i dimman, lugna anden med glöggpilar och balansera rimfroststrålen i Sweet Spot förbi värmehindren in i Swish-portalen!
         </p>
 
         <ul class="rules-list">
-          <li><span class="ico">🍷</span><span><strong>Glöggpilar:</strong> Sikta lite framför anden och skjut! Träff sänker stökigheten tills Rimfroststrålen tänds (&lt; 30 %).</span></li>
-          <li><span class="ico">❄️</span><span><strong>Rimfroststråle:</strong> Lås frostbubblan och bogsera mjukt (tryck Lås/Släpp i 2D, håll inne i AR). Ryck inte för snabbt!</span></li>
-          <li><span class="ico">🔥</span><span><strong>Värmehinder &amp; Portal:</strong> Undvik glödande moln (de smälter frosten!) och dra anden in i Swish-portalen 3 etapper.</span></li>
+          <li><span class="ico">🫥</span><span><strong>Smygläge:</strong> Håll siktet lugnt nära rimfrostskuggan (~0,8 s) — viftar du för snabbt glider den undan i dimman.</span></li>
+          <li><span class="ico">🍷</span><span><strong>Glöggpilar:</strong> Sikta i andens båge eller pausfönster! Träff sänker stökigheten tills Rimfroststrålen tänds (&lt; 30 %).</span></li>
+          <li><span class="ico">❄️</span><span><strong>Balans-stråle:</strong> Håll strålen i gröna Sweet Spot (lagom försprång) och parera andens sidoryck förbi värmehindren in i portalen (1/3–3/3).</span></li>
         </ul>
 
         <div class="btn-stack">
@@ -779,10 +779,18 @@
       <div class="trim-body">
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-totalStages">Antal etapper (<code>totalStages</code>)</label>
-            <span class="slider-val" id="val-totalStages">3</span>
+            <label for="slider-gyroSmoothing">Mjukt gyro 1€ (<code>gyroSmoothing</code>)</label>
+            <span class="slider-val" id="val-gyroSmoothing">0.55</span>
           </div>
-          <input id="slider-totalStages" type="range" min="1" max="5" step="1" value="3">
+          <input id="slider-gyroSmoothing" type="range" min="0.1" max="1" step="0.05" value="0.55">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-stealthLockTime">Smyglås-tid (<code>stealthLockTime</code>)</label>
+            <span class="slider-val" id="val-stealthLockTime">0.8 s</span>
+          </div>
+          <input id="slider-stealthLockTime" type="range" min="0.4" max="2" step="0.1" value="0.8">
         </div>
 
         <div class="slider-item">
@@ -803,6 +811,30 @@
 
         <div class="slider-item">
           <div class="slider-head">
+            <label for="slider-tensionSweetMin">Sweet Spot min (<code>tensionSweetMin</code>)</label>
+            <span class="slider-val" id="val-tensionSweetMin">10°</span>
+          </div>
+          <input id="slider-tensionSweetMin" type="range" min="5" max="18" step="1" value="10">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-tensionSweetMax">Sweet Spot max (<code>tensionSweetMax</code>)</label>
+            <span class="slider-val" id="val-tensionSweetMax">22°</span>
+          </div>
+          <input id="slider-tensionSweetMax" type="range" min="14" max="34" step="1" value="22">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-pullResistance">Sidoryck / motstånd (<code>pullResistance</code>)</label>
+            <span class="slider-val" id="val-pullResistance">0.65</span>
+          </div>
+          <input id="slider-pullResistance" type="range" min="0.2" max="1.2" step="0.05" value="0.65">
+        </div>
+
+        <div class="slider-item">
+          <div class="slider-head">
             <label for="slider-frostDuration">Rimfrost-tid (<code>frostDuration</code>)</label>
             <span class="slider-val" id="val-frostDuration">14 s</span>
           </div>
@@ -811,10 +843,10 @@
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-towElasticity">Koppel-elasticitet (<code>towElasticity</code>)</label>
-            <span class="slider-val" id="val-towElasticity">22°</span>
+            <label for="slider-totalStages">Antal etapper (<code>totalStages</code>)</label>
+            <span class="slider-val" id="val-totalStages">3</span>
           </div>
-          <input id="slider-towElasticity" type="range" min="10" max="40" step="1" value="22">
+          <input id="slider-totalStages" type="range" min="1" max="5" step="1" value="3">
         </div>
 
         <div class="slider-item">

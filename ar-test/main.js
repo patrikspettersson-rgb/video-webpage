@@ -69,11 +69,15 @@ const dbgSpeed = document.getElementById('dbg-speed');
 const dbgSpirit = document.getElementById('dbg-spirit');
 
 const SLIDERS = [
-  { key: 'totalStages', unit: '', el: document.getElementById('slider-totalStages'), valEl: document.getElementById('val-totalStages') },
+  { key: 'gyroSmoothing', unit: '', el: document.getElementById('slider-gyroSmoothing'), valEl: document.getElementById('val-gyroSmoothing') },
+  { key: 'stealthLockTime', unit: ' s', el: document.getElementById('slider-stealthLockTime'), valEl: document.getElementById('val-stealthLockTime') },
   { key: 'dartSpeed', unit: ' /s', el: document.getElementById('slider-dartSpeed'), valEl: document.getElementById('val-dartSpeed') },
   { key: 'calmPerHit', unit: '%', el: document.getElementById('slider-calmPerHit'), valEl: document.getElementById('val-calmPerHit') },
+  { key: 'tensionSweetMin', unit: '°', el: document.getElementById('slider-tensionSweetMin'), valEl: document.getElementById('val-tensionSweetMin') },
+  { key: 'tensionSweetMax', unit: '°', el: document.getElementById('slider-tensionSweetMax'), valEl: document.getElementById('val-tensionSweetMax') },
+  { key: 'pullResistance', unit: '', el: document.getElementById('slider-pullResistance'), valEl: document.getElementById('val-pullResistance') },
   { key: 'frostDuration', unit: ' s', el: document.getElementById('slider-frostDuration'), valEl: document.getElementById('val-frostDuration') },
-  { key: 'towElasticity', unit: '°', el: document.getElementById('slider-towElasticity'), valEl: document.getElementById('val-towElasticity') },
+  { key: 'totalStages', unit: '', el: document.getElementById('slider-totalStages'), valEl: document.getElementById('val-totalStages') },
   { key: 'obstacleCount', unit: ' st', el: document.getElementById('slider-obstacleCount'), valEl: document.getElementById('val-obstacleCount') },
 ];
 
@@ -176,6 +180,7 @@ function formatTime(sec) {
 
 function syncSlidersFromConfig() {
   const cfg = game.getConfig();
+  sensors.setGyroSmoothing(cfg.gyroSmoothing);
   for (const s of SLIDERS) {
     s.el.value = String(cfg[s.key]);
     s.valEl.textContent = `${cfg[s.key]}${s.unit}`;
@@ -201,6 +206,7 @@ async function beginGame(requestedMode) {
   }
 
   sensors.recenter();
+  sensors.setGyroSmoothing(game.getConfig().gyroSmoothing);
   game.start(sensors.mode);
 
   startScreen.classList.add('hidden');
@@ -208,9 +214,9 @@ async function beginGame(requestedMode) {
   hudEl.classList.remove('hidden');
 
   if (sensors.mode === 'ar') {
-    showBannerToast('Hitta anden och skjut glöggpilar framför den!', '', 3.0);
+    showBannerToast('🫥 Smyg lugnt mot rimfrostskuggan och håll stilla ~0,8 s!', '', 3.2);
   } else {
-    showBannerToast('Svep med tummen för att hitta anden och skjut glöggpilar!', '', 3.2);
+    showBannerToast('🫥 Svep lugnt till rimfrostskuggan och håll siktet stilla ~0,8 s!', '', 3.4);
   }
 }
 
@@ -273,6 +279,9 @@ btnDart.addEventListener('click', () => {
   const res = game.fireDart(sensors.yaw, sensors.pitch);
   if (res.ok) {
     sound.playDartFire();
+  } else if (res.reason === 'stealth') {
+    sound.playUiTap();
+    showBannerToast('🫥 Smyg lugnt nära skuggan (~0,8 s) för att avslöja anden!', 'tone-gold', 2.0);
   }
 });
 
@@ -357,8 +366,7 @@ for (const s of SLIDERS) {
   s.el.addEventListener('input', () => {
     const num = Number(s.el.value);
     game.setConfig({ [s.key]: num });
-    s.valEl.textContent = `${num}${s.unit}`;
-    configFallback.value = JSON.stringify(game.getConfig(), null, 2);
+    syncSlidersFromConfig();
   });
 }
 
@@ -674,9 +682,13 @@ function drawSpirit(timeSec, viewYaw, viewPitch, state) {
   const pt = projectPoint(sp.yaw, sp.pitch, viewYaw, viewPitch);
   if (!pt.visible) return;
 
-  // Glow shifts based on rowdiness: hyper (red/gold) -> calming (amber) -> frostable/towed (icy blue)
+  const isStealth = sp.state === 'stealth';
+
+  // Glow shifts based on state: stealth (misty cyan) -> hyper (red/gold) -> calming (amber) -> frostable/towed (icy blue)
   let palette;
-  if (sp.state === 'towed' || sp.state === 'frostable') {
+  if (isStealth) {
+    palette = { core: '#e0f2fe', mid: '#7dd3fc', glow: 'rgba(125, 211, 252, 0.42)' };
+  } else if (sp.state === 'towed' || sp.state === 'frostable') {
     palette = { core: '#e0f2fe', mid: '#38bdf8', glow: 'rgba(56, 189, 248, 0.65)' };
   } else if (sp.state === 'calming') {
     palette = { core: '#fef9c3', mid: '#fbbf24', glow: 'rgba(251, 191, 36, 0.58)' };
@@ -686,28 +698,43 @@ function drawSpirit(timeSec, viewYaw, viewPitch, state) {
     palette = { core: '#ffe4e6', mid: '#fb7185', glow: 'rgba(251, 113, 133, 0.72)' };
   }
 
-  const bob = Math.sin(timeSec * (3.5 + (state.rowdiness / 100) * 4)) * 5;
-  const wobble = state.rowdiness < 50 ? Math.sin(timeSec * 8) * 3 : 0;
-  const tilt = Math.max(-0.35, Math.min(0.35, sp.vyaw * 0.005));
+  const bob = Math.sin(timeSec * (isStealth ? 2.2 : 3.5 + (state.rowdiness / 100) * 4)) * (isStealth ? 4 : 5);
+  const hitWobble = sp.wobbleTimer > 0 ? Math.sin(sp.wobblePhase) * 9 * (sp.wobbleTimer / 0.55) : 0;
+  const wobble = hitWobble + (state.rowdiness < 50 && !isStealth ? Math.sin(timeSec * 8) * 3 : 0);
+  const tilt = Math.max(-0.38, Math.min(0.38, sp.vyaw * 0.005 + (sp.wobbleTimer > 0 ? Math.sin(sp.wobblePhase) * 0.22 : 0)));
 
   ctx.save();
   ctx.translate(pt.x + wobble, pt.y + bob);
   ctx.scale(sp.scale, sp.scale);
   ctx.rotate(tilt);
 
+  if (isStealth) {
+    ctx.globalAlpha = 0.34 + 0.16 * Math.sin(timeSec * 5.2) + state.stealthLockProgress * 0.28;
+  }
+
   const r = 30;
 
   // Outer aura
-  const aura = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 2.2);
+  const aura = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * (isStealth ? 2.6 : 2.2));
   aura.addColorStop(0, palette.glow);
   aura.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = aura;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * (isStealth ? 2.6 : 2.2), 0, Math.PI * 2);
   ctx.fill();
 
+  // Shimmering mist rings in STEALTH
+  if (isStealth) {
+    const pulseR = r * (1.2 + ((timeSec * 0.9) % 1) * 0.95);
+    ctx.strokeStyle = state.stealthCalm ? 'rgba(186, 230, 253, 0.55)' : 'rgba(251, 191, 36, 0.65)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   // Frost bubble shell when frosted or towed
-  if (state.frostRatio > 0 || state.beamLocked) {
+  if (!isStealth && (state.frostRatio > 0 || state.beamLocked)) {
     ctx.save();
     ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
     ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
@@ -720,7 +747,7 @@ function drawSpirit(timeSec, viewYaw, viewPitch, state) {
   }
 
   // Ghostly body
-  ctx.fillStyle = sp.hitFlash > 0.2 ? '#fef08a' : palette.mid;
+  ctx.fillStyle = sp.hitFlash > 0.15 ? '#ffffff' : palette.mid;
   ctx.beginPath();
   ctx.arc(0, -2, r, Math.PI, 0, false);
   const wave = Math.sin(timeSec * 9) * 4;
@@ -739,59 +766,75 @@ function drawSpirit(timeSec, viewYaw, viewPitch, state) {
   ctx.arc(0, -2, r * 0.9, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes
-  const eyeY = -4;
-  const eyeSpread = 10;
-  const eyeR = sp.state === 'hyper' ? 5.2 : 4.5;
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(-eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
-  ctx.arc(eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(-eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
-  ctx.arc(eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Mouth
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (sp.state === 'towed') {
+  if (!isStealth) {
+    // Eyes
+    const eyeY = -4;
+    const eyeSpread = 10;
+    const eyeR = sp.state === 'hyper' ? 5.2 : 4.5;
     ctx.fillStyle = '#0f172a';
-    ctx.ellipse(0, 8, 4.5, 5.5, 0, 0, Math.PI * 2);
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
     ctx.fill();
-  } else {
-    ctx.arc(0, 4, 6.5, 0.2, Math.PI - 0.2);
-    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
+    ctx.arc(eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (sp.state === 'towed') {
+      ctx.fillStyle = '#0f172a';
+      ctx.ellipse(0, 8, 4.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.arc(0, 4, 6.5, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+
+    // Santa Hat
+    ctx.save();
+    ctx.translate(0, -r + 4);
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-22, 4);
+    ctx.quadraticCurveTo(-4, -26, 18, -28 + Math.sin(timeSec * 6) * 2.5);
+    ctx.quadraticCurveTo(22, -8, 22, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(-25, 0, 50, 10, 5);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(20, -27 + Math.sin(timeSec * 6) * 2.5, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
-
-  // Santa Hat
-  ctx.save();
-  ctx.translate(0, -r + 4);
-  ctx.fillStyle = '#dc2626';
-  ctx.beginPath();
-  ctx.moveTo(-22, 4);
-  ctx.quadraticCurveTo(-4, -26, 18, -28 + Math.sin(timeSec * 6) * 2.5);
-  ctx.quadraticCurveTo(22, -8, 22, 4);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.roundRect(-25, 0, 50, 10, 5);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(20, -27 + Math.sin(timeSec * 6) * 2.5, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 
   // Un-rotate for clean HUD rings & gauges around spirit
   ctx.rotate(-tilt);
+  ctx.globalAlpha = 1;
+
+  if (isStealth) {
+    ctx.font = '700 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText(
+      state.stealthInRange ? '🫥 HÅLL STILLA...' : '🫥 RIMFROSTSKUGGA',
+      0,
+      -r - 14
+    );
+    ctx.restore();
+    return;
+  }
 
   // Rimfrost thaw circular ring around spirit when frosted
   if (state.frostRatio > 0) {
@@ -864,33 +907,40 @@ function drawFrostBeam(timeSec, viewYaw, viewPitch, state) {
   const endX = target.x;
   const endY = target.y;
   const t = state.beamTension;
+  const zone = state.tensionZone || 'sweet';
 
   ctx.save();
 
-  // Interpolate color from icy cyan -> warning orange -> danger red
+  // 3-zone beam color: slack (blue/grey) -> sweet (emerald/ice) -> over (red)
   const mainCol =
-    t > 0.78
+    zone === 'over'
       ? '#fb7185'
-      : t > 0.48
-      ? '#fbbf24'
-      : '#38bdf8';
-  const coreCol = t > 0.78 ? '#fecdd3' : '#e0f2fe';
+      : zone === 'sweet'
+      ? '#34d399'
+      : '#64748b';
+  const coreCol =
+    zone === 'over'
+      ? '#fecdd3'
+      : zone === 'sweet'
+      ? '#e0f2fe'
+      : '#bae6fd';
+  const droop = zone === 'slack' ? 32 : 0;
 
   const drawCurve = (color, width, amp, glow) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.lineCap = 'round';
     ctx.shadowColor = glow;
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = zone === 'slack' ? 6 : 16;
     ctx.beginPath();
     ctx.moveTo(startX, startY);
-    const segments = 16;
+    const segments = 18;
     for (let i = 1; i < segments; i++) {
       const f = i / segments;
       const bx = startX + (endX - startX) * f;
-      const by = startY + (endY - startY) * f;
+      const by = startY + (endY - startY) * f + Math.sin(f * Math.PI) * droop;
       const env = Math.sin(f * Math.PI);
-      const wave = Math.sin(timeSec * (14 + t * 18) + f * 9) * amp * env;
+      const wave = Math.sin(timeSec * (12 + t * 20) + f * 9) * amp * env;
       const nx = -(endY - startY);
       const ny = endX - startX;
       const len = Math.max(1, Math.hypot(nx, ny));
@@ -900,23 +950,30 @@ function drawFrostBeam(timeSec, viewYaw, viewPitch, state) {
     ctx.stroke();
   };
 
-  drawCurve(mainCol, 8 + t * 3, 10 + t * 12, mainCol);
-  drawCurve(coreCol, 2.8, 5, coreCol);
+  drawCurve(mainCol, zone === 'slack' ? 5 : 8 + t * 3, zone === 'sweet' ? 5 : 10 + t * 10, mainCol);
+  drawCurve(coreCol, zone === 'slack' ? 1.8 : 2.8, zone === 'sweet' ? 2.5 : 5, coreCol);
 
   ctx.restore();
 }
 
-function drawReticle(state) {
+function drawReticle(timeSec, state) {
   const cx = viewW * 0.5;
   const cy = viewH * 0.5;
 
   ctx.save();
   ctx.translate(cx, cy);
 
+  // Crosshair color
   ctx.strokeStyle = state.beamLocked
-    ? state.beamTension > 0.78
+    ? state.tensionZone === 'over'
       ? '#fb7185'
-      : '#38bdf8'
+      : state.tensionZone === 'sweet'
+      ? '#34d399'
+      : '#94a3b8'
+    : state.stagePhase === 'STEALTH'
+    ? state.stealthCalm
+      ? '#38bdf8'
+      : '#fbbf24'
     : 'rgba(241, 245, 249, 0.78)';
   ctx.lineWidth = 1.8;
 
@@ -928,6 +985,94 @@ function drawReticle(state) {
   ctx.moveTo(0, -arm); ctx.lineTo(0, -gap);
   ctx.moveTo(0, gap); ctx.lineTo(0, arm);
   ctx.stroke();
+
+  // STEALTH: Calm-hand ring around reticle
+  if (state.stagePhase === 'STEALTH') {
+    const ringR = 34;
+    const blink = state.stealthCalm ? 1 : (0.35 + 0.65 * Math.abs(Math.sin(timeSec * 14)));
+    ctx.save();
+    ctx.globalAlpha = blink;
+    ctx.strokeStyle = state.stealthCalm ? 'rgba(56, 189, 248, 0.75)' : '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (state.stealthLockProgress > 0.01) {
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + state.stealthLockProgress * Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // TOW_BALANCE: Curved 3-zone tension arc (bottom) + balance counterweight marker (top)
+  if (state.beamLocked) {
+    const arcR = 46;
+    // Bottom tension arc: PI*0.18 to PI*0.82 (left=slack, mid=sweet, right=over)
+    const startA = Math.PI * 0.82;
+    const endA = Math.PI * 0.18;
+    const span = startA - endA; // sweeping counter-clockwise in screen coords (downward arc)
+
+    const drawZoneArc = (f0, f1, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, arcR, startA - span * f1, startA - span * f0);
+      ctx.stroke();
+    };
+
+    drawZoneArc(0, 0.34, 'rgba(100, 116, 139, 0.75)', 5);
+    drawZoneArc(0.36, 0.74, 'rgba(52, 211, 153, 0.9)', 6.5);
+    drawZoneArc(0.76, 1.0, 'rgba(251, 113, 133, 0.9)', 5.5);
+
+    // Tension marker dot
+    const tAng = startA - span * Math.max(0, Math.min(1, state.beamTension));
+    const tx = Math.cos(tAng) * arcR;
+    const ty = Math.sin(tAng) * arcR;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top balance arc (-1..+1): -PI*0.78 to -PI*0.22
+    const balStart = -Math.PI * 0.78;
+    const balEnd = -Math.PI * 0.22;
+    const balMid = (balStart + balEnd) * 0.5;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, balStart, balEnd);
+    ctx.stroke();
+
+    // Green center safe zone on balance arc
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, balMid - 0.22, balMid + 0.22);
+    ctx.stroke();
+
+    // Balance marker dot
+    const balNorm = Math.max(-1, Math.min(1, state.balanceOffset || 0));
+    const balAng = balMid + balNorm * ((balEnd - balStart) * 0.5);
+    const bx = Math.cos(balAng) * arcR;
+    const by = Math.sin(balAng) * arcR;
+    ctx.fillStyle = Math.abs(balNorm) > 0.75 ? '#fb7185' : '#fde047';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
@@ -1100,13 +1245,16 @@ function updateHudAndDebug(state, dt) {
   hudTimer.textContent = formatTime(state.stats.elapsedSec);
   hudStage.textContent = `Etapp ${state.stage}/${state.totalStages}`;
 
+  const isStealth = state.stagePhase === 'STEALTH';
+
   // Glöggpil button state
-  btnDart.classList.toggle('cooldown', state.dartCooldown > 0.04);
-  btnDartLabel.textContent = '🍷 Glöggpil';
-  btnDartSub.textContent =
-    state.rowdiness < FROST_UNLOCK_THRESHOLD
-      ? `Stökig: ${Math.round(state.rowdiness)}% (Lugn!)`
-      : `Stökig: ${Math.round(state.rowdiness)}%`;
+  btnDart.classList.toggle('cooldown', isStealth || state.dartCooldown > 0.04);
+  btnDartLabel.textContent = isStealth ? '🫥 Smygläge' : '🍷 Glöggpil';
+  btnDartSub.textContent = isStealth
+    ? 'Avslöja skuggan först'
+    : state.rowdiness < FROST_UNLOCK_THRESHOLD
+    ? `Stökig: ${Math.round(state.rowdiness)}% (Lugn!)`
+    : `Stökig: ${Math.round(state.rowdiness)}%`;
 
   // Rimfroststråle button state
   const frostReady = state.canLockFrost || state.beamLocked;
@@ -1116,17 +1264,17 @@ function updateHudAndDebug(state, dt) {
   if (state.beamLocked) {
     btnFrostLabel.textContent = sensors.mode === '2d' ? '❄️ Släpp Rimfrost' : '❄️ Bogserar...';
     btnFrostSub.textContent =
-      state.beamTension > 0.78
-        ? '⚠️ För snabb rörelse!'
-        : sensors.mode === '2d'
-        ? 'Svep in i portalen (0°)'
-        : 'Håll inne mot portalen!';
+      state.tensionZone === 'over'
+        ? '⚠️ För spänd! Ge efter!'
+        : state.tensionZone === 'slack'
+        ? '↗️ För slak! Öka avstånd'
+        : '✅ Sweet Spot — parera mot portalen!';
   } else if (state.canLockFrost) {
     btnFrostLabel.textContent = sensors.mode === '2d' ? '❄️ Lås Rimfroststråle' : '❄️ Håll inne Rimfrost';
     btnFrostSub.textContent = sensors.mode === '2d' ? 'Tryck för att fästa' : 'Håll inne & bogsera';
   } else {
     btnFrostLabel.textContent = '❄️ Rimfroststråle';
-    btnFrostSub.textContent = `Sänk stökighet < ${FROST_UNLOCK_THRESHOLD}%`;
+    btnFrostSub.textContent = isStealth ? 'Avslöja skuggan först' : `Sänk stökighet < ${FROST_UNLOCK_THRESHOLD}%`;
   }
 
   // Frost thaw bar
@@ -1141,18 +1289,37 @@ function updateHudAndDebug(state, dt) {
     toastTimer = Math.max(0, toastTimer - dt);
     statusBanner.textContent = toastMessage;
     statusBanner.className = toastTone;
+  } else if (isStealth) {
+    if (!state.stealthCalm) {
+      statusBanner.textContent = '⚠️ Vifta inte! Rör siktet lugnare mot skuggan!';
+      statusBanner.className = 'tone-gold';
+    } else if (state.stealthInRange) {
+      const p = Math.round(state.stealthLockProgress * 100);
+      statusBanner.textContent = `🫥 Håll stilla... avslöjar skuggan (${p}%)`;
+      statusBanner.className = 'tone-trap';
+    } else {
+      statusBanner.textContent = '🫥 Smygläge: Följ radar-pulsen lugnt till rimfrostskuggan.';
+      statusBanner.className = '';
+    }
   } else if (state.beamLocked) {
-    statusBanner.textContent =
-      state.beamTension > 0.78
-        ? '⚠️ Linan är rödspänd! Rör dig mjukare!'
-        : '❄️ Kör slalom förbi värmehindren in i Swish-portalen (0°)!';
-    statusBanner.className = state.beamTension > 0.78 ? 'tone-warn' : 'tone-trap';
+    if (state.tensionZone === 'over') {
+      statusBanner.textContent = '⚠️ Röd spänning! Ge efter mjukt & parera sidorycket!';
+      statusBanner.className = 'tone-warn';
+    } else if (state.tensionZone === 'slack') {
+      statusBanner.textContent = '🌀 Strålen är slak! Håll lagom försprång (10°–22°) mot portalen.';
+      statusBanner.className = 'tone-gold';
+    } else {
+      statusBanner.textContent = '✅ Sweet Spot! Balansera förbi värmehindren in i portalen (0°)!';
+      statusBanner.className = 'tone-trap';
+    }
   } else if (state.canLockFrost) {
     statusBanner.textContent = '❄️ Anden är lugn! Lås Rimfroststrålen nu!';
     statusBanner.className = 'tone-trap';
   } else {
-    statusBanner.textContent = `🍷 Skjut glöggpilar framför anden (stökig: ${Math.round(state.rowdiness)}%).`;
-    statusBanner.className = '';
+    statusBanner.textContent = state.huntSlowWindow
+      ? `🍷 FÖNSTER NU! Skjut glöggpil (stökig: ${Math.round(state.rowdiness)}%)!`
+      : `🍷 Läs bågen & skjut glöggpilar (stökig: ${Math.round(state.rowdiness)}%).`;
+    statusBanner.className = state.huntSlowWindow ? 'tone-gold' : '';
   }
 
   // Trim panel sensor debug
@@ -1163,7 +1330,7 @@ function updateHudAndDebug(state, dt) {
     dbgYaw.textContent = `${dbg.yaw.toFixed(1)}°`;
     dbgPitch.textContent = `${dbg.pitch.toFixed(1)}°`;
     dbgSpeed.textContent = `${Math.round(dbg.angularSpeed)} °/s`;
-    dbgSpirit.textContent = `${state.spirit.state} (${Math.round(state.rowdiness)}%)`;
+    dbgSpirit.textContent = `${state.stagePhase} / ${state.spirit.state} (${Math.round(state.rowdiness)}%)`;
   }
 }
 
@@ -1197,7 +1364,15 @@ function frame(ts) {
   const state = game.getState();
 
   for (const ev of events) {
-    if (ev.type === 'dart_hit') {
+    if (ev.type === 'stealth_reveal') {
+      sound.playStealthReveal();
+      showBannerToast('✨ Anden avslöjad! Läs bågen & skjut glöggpilar!', 'tone-trap', 2.4);
+    } else if (ev.type === 'stealth_spooked') {
+      sound.playStealthSpooked();
+      showBannerToast('💨 För snabba rörelser! Skuggan gled undan i dimman.', 'tone-gold', 2.0);
+    } else if (ev.type === 'dart_swoosh') {
+      sound.playDartSwoosh();
+    } else if (ev.type === 'dart_hit') {
       sound.playDartHit();
       if (ev.frostUnlocked) {
         showBannerToast('❄️ Stökighet < 30 %! Rimfroststrålen är redo!', 'tone-trap', 2.4);
@@ -1208,7 +1383,7 @@ function frame(ts) {
       frostToggle2D = false;
       frostHeldAR = false;
       sound.playBeamSnap();
-      showBannerToast('⚡ Kopplet brast av för hårt ryck! Lås igen.', 'tone-warn', 2.2);
+      showBannerToast('⚡ Kopplet brast av röd spänning! Lås igen.', 'tone-warn', 2.2);
     } else if (ev.type === 'frost_melted_time') {
       frostToggle2D = false;
       frostHeldAR = false;
@@ -1224,7 +1399,7 @@ function frame(ts) {
       frostHeldAR = false;
       sound.playPortalGoal(ev.completedStage, ev.totalStages);
       showBannerToast(
-        `🌀 Portal laddad ${ev.completedStage}/${ev.totalStages}! Etapp ${ev.nextStage} börjar!`,
+        `🌀 Portal laddad ${ev.completedStage}/${ev.totalStages}! Smyg fram i Etapp ${ev.nextStage}!`,
         'tone-trap',
         3.2
       );
@@ -1243,10 +1418,10 @@ function frame(ts) {
 
   // Continuous audio
   if (state.status === 'playing') {
-    sound.setFrostBeamState(state.beamLocked, state.frostRatio, state.beamTension, dt);
+    sound.setFrostBeamState(state.beamLocked, state.frostRatio, state.beamTension, dt, state.tensionZone);
     const aimDist = angularDistance(sensors.yaw, sensors.pitch, state.spirit.yaw, state.spirit.pitch);
     const proximity = 1 - Math.min(1, aimDist / 160);
-    sound.updateRadar(dt, proximity, !state.beamLocked);
+    sound.updateRadar(dt, proximity, !state.beamLocked, state.stagePhase === 'STEALTH');
   } else {
     sound.stopFrostBeam();
   }
@@ -1276,7 +1451,7 @@ function frame(ts) {
   ctx.restore();
 
   if (state.status === 'playing') {
-    drawReticle(state);
+    drawReticle(timeSec, state);
     drawEdgeArrows(timeSec, sensors.yaw, sensors.pitch, state);
     drawMiniRadar(sensors.yaw, state);
     updateHudAndDebug(state, dt);

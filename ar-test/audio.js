@@ -67,16 +67,87 @@ export class SoundEngine {
   }
 
   /**
-   * Accelerating sonar/radar ping when tracking the spirit.
+   * Accelerating sonar/radar ping when tracking the spirit (muted low pulse in STEALTH).
    */
-  updateRadar(dt, proximity, active) {
+  updateRadar(dt, proximity, active, isStealth = false) {
     if (!active || this._beamActive || !this._ready()) return;
     this._radarCooldown -= dt;
     if (this._radarCooldown <= 0) {
       const p = Math.max(0, Math.min(1, proximity));
-      this._playRadarPing(p);
-      this._radarCooldown = 1.15 - p * 0.96;
+      if (isStealth) {
+        this._playStealthPulse(p);
+        this._radarCooldown = 1.25 - p * 0.85;
+      } else {
+        this._playRadarPing(p);
+        this._radarCooldown = 1.15 - p * 0.96;
+      }
     }
+  }
+
+  _playStealthPulse(proximity) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const baseFreq = 135 + proximity * 115;
+    const peakGain = 0.035 + proximity * 0.045;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.78, now + 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  playStealthReveal() {
+    this.vibrate([20, 20, 35]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    [523.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + i * 0.045;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  playStealthSpooked() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.22;
+    const bufLen = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(750, now);
+    filter.frequency.exponentialRampToValueAtTime(320, now + dur);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start(now);
   }
 
   _playRadarPing(proximity) {
@@ -126,23 +197,65 @@ export class SoundEngine {
   }
 
   /**
-   * Glöggpil hit: warm spice puff + bubbly chime.
+   * Glöggpil near-miss swoosh.
+   */
+  playDartSwoosh() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.16;
+    const bufLen = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(420, now + dur);
+    filter.Q.setValueAtTime(2.2, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start(now);
+  }
+
+  /**
+   * Glöggpil hit: crisp pop + warm spice puff + bubbly chime.
    */
   playDartHit() {
-    this.vibrate([20, 15, 25]);
+    this.vibrate([18, 12, 24]);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
+    // Crisp transient pop
+    const popOsc = this.ctx.createOscillator();
+    const popGain = this.ctx.createGain();
+    popOsc.type = 'sine';
+    popOsc.frequency.setValueAtTime(1250, now);
+    popOsc.frequency.exponentialRampToValueAtTime(320, now + 0.045);
+    popGain.gain.setValueAtTime(0.14, now);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    popOsc.connect(popGain);
+    popGain.connect(this.ctx.destination);
+    popOsc.start(now);
+    popOsc.stop(now + 0.06);
+
     // Warm thud + chime
-    [392, 587.33].forEach((freq, idx) => {
+    [440, 659.25].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      const t = now + idx * 0.03;
+      const t = now + idx * 0.025;
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.12);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.2, t + 0.12);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.12, t + 0.015);
+      gain.gain.linearRampToValueAtTime(0.13, t + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
@@ -161,10 +274,10 @@ export class SoundEngine {
     noise.buffer = buf;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1200, now);
-    filter.Q.setValueAtTime(1.4, now);
+    filter.frequency.setValueAtTime(1400, now);
+    filter.Q.setValueAtTime(1.5, now);
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.09, now);
+    nGain.gain.setValueAtTime(0.1, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     noise.connect(filter);
     filter.connect(nGain);
@@ -196,9 +309,10 @@ export class SoundEngine {
   }
 
   /**
-   * Continuous icy hum ("isigt surr") while Rimfroststråle is locked.
+   * Continuous icy hum ("isigt surr") while Rimfroststråle is locked,
+   * modulated by 3-zone tension: clean icy hum in Sweet Spot, crackle/strain near red break limit.
    */
-  setFrostBeamState(active, frostRatio = 1, tension = 0, dt = 0.016) {
+  setFrostBeamState(active, frostRatio = 1, tension = 0, dt = 0.016, tensionZone = 'sweet') {
     if (!active || !this._ready()) {
       this.stopFrostBeam();
       return;
@@ -232,7 +346,7 @@ export class SoundEngine {
       lfo.connect(lfoGain);
       lfoGain.connect(shimmerOsc.frequency);
 
-      // Icy wind/frost hiss
+      // Icy wind/frost hiss + crackle
       const bufSize = this.ctx.sampleRate;
       const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
@@ -270,23 +384,46 @@ export class SoundEngine {
         noiseSrc,
         noiseGain,
         lfo,
+        lfoGain,
       };
       this._beamActive = true;
     }
 
     const t = Math.max(0, Math.min(1, tension));
     const f = Math.max(0, Math.min(1, frostRatio));
-    const { shimmerOsc, humOsc, filter, noiseGain, lfo } = this._beamNodes;
-    shimmerOsc.frequency.setTargetAtTime(380 + f * 120 + t * 220, now, 0.04);
-    humOsc.frequency.setTargetAtTime(140 + t * 95, now, 0.04);
-    filter.frequency.setTargetAtTime(1100 + t * 1400, now, 0.04);
-    noiseGain.gain.setTargetAtTime(0.18 + t * 0.25, now, 0.04);
-    lfo.frequency.setTargetAtTime(8 + t * 22, now, 0.04);
+    const { masterGain, shimmerOsc, humOsc, filter, noiseGain, lfo, lfoGain } = this._beamNodes;
+
+    if (tensionZone === 'slack') {
+      masterGain.gain.setTargetAtTime(0.055, now, 0.05);
+      shimmerOsc.frequency.setTargetAtTime(290 + f * 60, now, 0.05);
+      humOsc.frequency.setTargetAtTime(115, now, 0.05);
+      filter.frequency.setTargetAtTime(800, now, 0.05);
+      noiseGain.gain.setTargetAtTime(0.1, now, 0.05);
+      lfo.frequency.setTargetAtTime(5, now, 0.05);
+      lfoGain.gain.setTargetAtTime(10, now, 0.05);
+    } else if (tensionZone === 'over') {
+      masterGain.gain.setTargetAtTime(0.115, now, 0.03);
+      shimmerOsc.frequency.setTargetAtTime(540 + t * 280, now, 0.03);
+      humOsc.frequency.setTargetAtTime(210 + t * 90, now, 0.03);
+      filter.frequency.setTargetAtTime(2000 + t * 1400, now, 0.03);
+      noiseGain.gain.setTargetAtTime(0.38 + t * 0.28, now, 0.03);
+      lfo.frequency.setTargetAtTime(24 + t * 18, now, 0.03);
+      lfoGain.gain.setTargetAtTime(42, now, 0.03);
+    } else {
+      // Sweet Spot: pure, steady icy hum
+      masterGain.gain.setTargetAtTime(0.09, now, 0.04);
+      shimmerOsc.frequency.setTargetAtTime(410 + f * 100, now, 0.04);
+      humOsc.frequency.setTargetAtTime(155, now, 0.04);
+      filter.frequency.setTargetAtTime(1350, now, 0.04);
+      noiseGain.gain.setTargetAtTime(0.18, now, 0.04);
+      lfo.frequency.setTargetAtTime(9, now, 0.04);
+      lfoGain.gain.setTargetAtTime(16, now, 0.04);
+    }
 
     this._beamHapticTimer -= dt;
     if (this._beamHapticTimer <= 0) {
-      this.vibrate(t > 0.7 ? 20 : 10);
-      this._beamHapticTimer = t > 0.7 ? 0.14 : 0.28;
+      this.vibrate(tensionZone === 'over' ? 22 : tensionZone === 'sweet' ? 8 : 4);
+      this._beamHapticTimer = tensionZone === 'over' ? 0.12 : 0.3;
     }
   }
 
