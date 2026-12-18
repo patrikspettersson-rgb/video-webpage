@@ -1,9 +1,56 @@
 /**
- * ar-test/apps/settings.js — "Inställningar" (Jul-OS modular app #3).
- * Swish-anden sabotages the phone by turning ON Flygplansläge, turning OFF Wi-Fi,
- * and cranking DOWN Julstämning. The player flips the controls back to drop the
- * spirit's sabotage static shield while landing 2 Glöggpilar!
+ * ar-test/apps/settings.js — "Inställningar — Kopplat reglage-pussel" (Jul-OS modular app #3).
+ *
+ * Fast, clever coupled switch puzzle with 4 Christmas system toggles:
+ *   1. ✈️ Flygplansläge — Target: AV  (Coupled: flipping this also flips Wi-Fi!)
+ *   2. 📶 Wi-Fi         — Target: PÅ  (Coupled: flipping this also flips Swish-kanal!)
+ *   3. 💚 Swish-kanal   — Target: PÅ  (Coupled: flipping this also flips Julfrid!)
+ *   4. 🕯️ Julfrid       — Target: PÅ  (Independent fine-tune switch)
+ *
+ * Because the coupling matrix is upper-triangular over GF(2) (det = 1), EVERY state is
+ * uniquely solvable, and the starting puzzle takes 3 clicks in the optimal order (3–5 clicks
+ * naturally). Simultaneously, Swish-anden pops up to sabotage -> land 2 Glöggpilar on the
+ * spirit AND turn all 4 switches GREEN -> app cleared & locked!
  */
+
+const SWITCH_DEFS = [
+  {
+    key: 'airplane',
+    ico: '✈️',
+    name: 'Flygplansläge',
+    targetVal: false, // Goal: AV
+    targetLabel: 'AV',
+    coupledKey: 'wifi',
+    coupledHint: '🔗 Kopplad → påverkar Wi-Fi',
+  },
+  {
+    key: 'wifi',
+    ico: '📶',
+    name: 'Wi-Fi',
+    targetVal: true, // Goal: PÅ
+    targetLabel: 'PÅ',
+    coupledKey: 'swishChannel',
+    coupledHint: '🔗 Kopplad → påverkar Swish-kanal',
+  },
+  {
+    key: 'swishChannel',
+    ico: '💚',
+    name: 'Swish-kanal',
+    targetVal: true, // Goal: PÅ
+    targetLabel: 'PÅ',
+    coupledKey: 'julfrid',
+    coupledHint: '🔗 Kopplad → påverkar Julfrid',
+  },
+  {
+    key: 'julfrid',
+    ico: '🕯️',
+    name: 'Julfrid',
+    targetVal: true, // Goal: PÅ
+    targetLabel: 'PÅ',
+    coupledKey: null,
+    coupledHint: '✨ Fristående reglage',
+  },
+];
 
 export class SettingsApp {
   constructor() {
@@ -14,158 +61,127 @@ export class SettingsApp {
     this.container = null;
     this.viewportEl = null;
     this.onFireDart = null;
-    this.onToggleSound = null;
+    this.onCoupledToggle = null;
+    this.onSabotageBuzz = null;
     this.onSystemStatusChange = null;
+    this.onQuestComplete = null;
 
     this.requiredHits = 2;
     this.hits = 0;
     this.cleared = false;
 
-    // Healthy state: airplane = false, wifi = true, spiritMood (Julstämning) >= 75
-    this.airplane = true;
-    this.wifi = false;
-    this.julstamning = 100;
+    // Switch states
+    this.state = {
+      airplane: true,      // Red (goal: false / AV)
+      wifi: true,          // Green (goal: true / PÅ, flips when airplane is toggled!)
+      swishChannel: false, // Red (goal: true / PÅ)
+      julfrid: false,      // Red (goal: true / PÅ)
+    };
+    this.clickCount = 0;
 
     this._spiritPhase = 0;
-    this._resabotageTimer = 0;
+    this._sabotageTimer = 0;
+    this._sabotageInterval = 9.5;
 
-    this._airplaneBtn = null;
-    this._wifiBtn = null;
-    this._moodSlider = null;
-    this._moodBoostBtn = null;
-    this._moodValEl = null;
+    this._rowRefs = {};
     this._arenaEl = null;
     this._spiritEl = null;
-    this._shieldBadgeEl = null;
+    this._sabotageNoteEl = null;
     this._hitPillEl = null;
     this._hintEl = null;
     this._clearedStampEl = null;
   }
 
-  mount(containerEl, { viewportEl, onFireDart, onToggleSound, onSystemStatusChange }) {
+  mount(
+    containerEl,
+    {
+      viewportEl,
+      onFireDart,
+      onCoupledToggle,
+      onSabotageBuzz,
+      onSystemStatusChange,
+      onQuestComplete,
+    }
+  ) {
     this.container = containerEl;
     this.viewportEl = viewportEl;
     this.onFireDart = onFireDart;
-    this.onToggleSound = onToggleSound;
+    this.onCoupledToggle = onCoupledToggle;
+    this.onSabotageBuzz = onSabotageBuzz;
     this.onSystemStatusChange = onSystemStatusChange;
+    this.onQuestComplete = onQuestComplete;
 
     const wrap = document.createElement('div');
     wrap.className = 'julos-app-inner settings-app';
     wrap.innerHTML = `
       <div class="app-subheader">
         <div>
-          <div class="app-subtitle">Jul-OS Systemreglage</div>
-          <div class="app-hint" id="settings-hint">Återställ saboterade reglage &amp; skjut anden!</div>
+          <div class="app-subtitle">⚙️ Kopplat reglage-pussel</div>
+          <div class="app-hint" id="settings-hint">Få alla 4 reglage gröna &amp; sätt 2 glöggpilar!</div>
         </div>
-        <div class="app-hit-pill" id="settings-hit-pill">0 / 2</div>
+        <div class="app-hit-pill" id="settings-hit-pill">🟢 1/4 · 🎯 0/2</div>
       </div>
 
-      <div class="settings-list">
-        <div class="setting-row" id="row-airplane">
-          <div class="setting-info">
-            <span class="setting-ico">✈️</span>
-            <div>
-              <div class="setting-name">Flygplansläge</div>
-              <div class="setting-status" id="status-airplane">Saboterad: PÅ!</div>
-            </div>
-          </div>
-          <button type="button" class="ios-switch" id="toggle-airplane" aria-label="Slå av eller på Flygplansläge">
-            <span class="ios-knob"></span>
-          </button>
-        </div>
-
-        <div class="setting-row" id="row-wifi">
-          <div class="setting-info">
-            <span class="setting-ico">📶</span>
-            <div>
-              <div class="setting-name">Wi-Fi (TomteNet)</div>
-              <div class="setting-status" id="status-wifi">Saboterad: AV!</div>
-            </div>
-          </div>
-          <button type="button" class="ios-switch" id="toggle-wifi" aria-label="Slå av eller på Wi-Fi">
-            <span class="ios-knob"></span>
-          </button>
-        </div>
-
-        <div class="setting-row setting-row-slider" id="row-julstamning">
-          <div class="setting-slider-top">
-            <div class="setting-info">
-              <span class="setting-ico">🎄</span>
-              <div>
-                <div class="setting-name">Julstämning</div>
-                <div class="setting-status" id="status-julstamning">100% — Max mys!</div>
-              </div>
-            </div>
-            <button type="button" class="mood-max-btn" id="btn-max-julstamning">Maxa 100%</button>
-          </div>
-          <input id="slider-julstamning" type="range" min="0" max="100" step="5" value="100" aria-label="Julstämning">
-        </div>
-      </div>
+      <div class="settings-list" id="settings-list"></div>
 
       <div class="settings-arena" id="settings-arena">
-        <div class="settings-shield-note" id="settings-shield-note">⚡ Sabotage aktivt — slå tillbaka reglagen!</div>
+        <div class="settings-shield-note" id="settings-sabotage-note">👻 Skjut anden innan den petar på reglagen!</div>
         <button type="button" class="settings-spirit-target" id="settings-spirit-target" aria-label="Skjut glöggpil på Swish-anden">
-          <span class="settings-spirit-shield"></span>
           <span class="chat-spirit-hat">🎅</span>
-          <span class="chat-spirit-face">👻</span>
+          <span class="chat-spirit-face" id="settings-spirit-face">👻</span>
         </button>
       </div>
 
-      <div class="app-cleared-stamp hidden" id="settings-cleared-stamp">✅ Inställningar rensad &amp; låst!</div>
+      <div class="app-cleared-stamp hidden" id="settings-cleared-stamp">✅ Alla 4 reglage gröna &amp; Inställningar låst!</div>
     `;
 
-    this._rowAirplane = wrap.querySelector('#row-airplane');
-    this._rowWifi = wrap.querySelector('#row-wifi');
-    this._rowMood = wrap.querySelector('#row-julstamning');
+    const listEl = wrap.querySelector('#settings-list');
+    this._rowRefs = {};
 
-    this._statusAirplane = wrap.querySelector('#status-airplane');
-    this._statusWifi = wrap.querySelector('#status-wifi');
-    this._statusMood = wrap.querySelector('#status-julstamning');
+    SWITCH_DEFS.forEach((def) => {
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      row.id = `row-${def.key}`;
+      row.innerHTML = `
+        <div class="setting-info">
+          <span class="setting-ico">${def.ico}</span>
+          <div>
+            <div class="setting-name">${def.name} <span class="setting-goal">(mål: ${def.targetLabel})</span></div>
+            <div class="setting-status" id="status-${def.key}">${def.coupledHint}</div>
+          </div>
+        </div>
+        <div class="setting-right">
+          <span class="setting-state-pill" id="pill-${def.key}">AV</span>
+          <button type="button" class="ios-switch" id="toggle-${def.key}" aria-label="Slå om ${def.name}">
+            <span class="ios-knob"></span>
+          </button>
+        </div>
+      `;
 
-    this._airplaneBtn = wrap.querySelector('#toggle-airplane');
-    this._wifiBtn = wrap.querySelector('#toggle-wifi');
-    this._moodSlider = wrap.querySelector('#slider-julstamning');
-    this._moodBoostBtn = wrap.querySelector('#btn-max-julstamning');
+      const btn = row.querySelector(`#toggle-${def.key}`);
+      const pill = row.querySelector(`#pill-${def.key}`);
+      const status = row.querySelector(`#status-${def.key}`);
+
+      const handleFlip = (e) => {
+        e.stopPropagation();
+        if (this.cleared) return;
+        this._flipSwitchWithCoupling(def.key);
+      };
+
+      btn.addEventListener('click', handleFlip);
+      row.addEventListener('click', handleFlip);
+
+      listEl.appendChild(row);
+      this._rowRefs[def.key] = { row, btn, pill, status, def };
+    });
 
     this._arenaEl = wrap.querySelector('#settings-arena');
     this._spiritEl = wrap.querySelector('#settings-spirit-target');
-    this._shieldBadgeEl = wrap.querySelector('#settings-shield-note');
+    this._spiritFaceEl = wrap.querySelector('#settings-spirit-face');
+    this._sabotageNoteEl = wrap.querySelector('#settings-sabotage-note');
     this._hitPillEl = wrap.querySelector('#settings-hit-pill');
     this._hintEl = wrap.querySelector('#settings-hint');
     this._clearedStampEl = wrap.querySelector('#settings-cleared-stamp');
-
-    this._airplaneBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.cleared) return;
-      this.airplane = !this.airplane;
-      if (this.onToggleSound) this.onToggleSound(!this.airplane);
-      this._syncDom();
-    });
-
-    this._wifiBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.cleared) return;
-      this.wifi = !this.wifi;
-      if (this.onToggleSound) this.onToggleSound(this.wifi);
-      this._syncDom();
-    });
-
-    this._moodSlider.addEventListener('input', () => {
-      if (this.cleared) return;
-      this.julstamning = Number(this._moodSlider.value);
-      if (this.julstamning >= 75 && this.onToggleSound) {
-        this.onToggleSound(true);
-      }
-      this._syncDom();
-    });
-
-    this._moodBoostBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.cleared) return;
-      this.julstamning = 100;
-      if (this.onToggleSound) this.onToggleSound(true);
-      this._syncDom();
-    });
 
     const fireInArena = (e) => {
       e.preventDefault();
@@ -195,38 +211,118 @@ export class SettingsApp {
     this.requiredHits = Math.max(1, requiredHits);
     this.hits = 0;
     this.cleared = false;
+    this.clickCount = 0;
     this._spiritPhase = 0;
-    // Wave 1 sabotage: turn ON Airplane mode, turn OFF Wi-Fi, crank down Julstämning
-    this._triggerSabotageWave(1);
+    this._sabotageTimer = 0;
+
+    // Exact 3-click puzzle start:
+    // Click 1: Flygplansläge -> flips Flygplansläge (AV ✅) & Wi-Fi (AV ⚠️)
+    // Click 2: Wi-Fi         -> flips Wi-Fi (PÅ ✅) & Swish-kanal (PÅ ✅)
+    // Click 3: Julfrid       -> flips Julfrid (PÅ ✅) -> All 4 GREEN!
+    this.state = {
+      airplane: true,
+      wifi: true,
+      swishChannel: false,
+      julfrid: false,
+    };
+
+    this._syncDom();
   }
 
-  isSabotaged() {
-    return this.airplane || !this.wifi || this.julstamning < 75;
+  _isRowGreen(key) {
+    const def = SWITCH_DEFS.find((d) => d.key === key);
+    return def ? this.state[key] === def.targetVal : false;
+  }
+
+  countGreen() {
+    return SWITCH_DEFS.filter((d) => this.state[d.key] === d.targetVal).length;
+  }
+
+  allGreen() {
+    return this.countGreen() === SWITCH_DEFS.length;
+  }
+
+  _flipSwitchWithCoupling(key) {
+    const def = SWITCH_DEFS.find((d) => d.key === key);
+    if (!def) return;
+
+    this.clickCount += 1;
+    this.state[key] = !this.state[key];
+
+    let coupledChanged = false;
+    if (def.coupledKey) {
+      this.state[def.coupledKey] = !this.state[def.coupledKey];
+      coupledChanged = true;
+      const neighborRef = this._rowRefs[def.coupledKey];
+      if (neighborRef?.row) {
+        neighborRef.row.classList.remove('coupled-flash');
+        void neighborRef.row.offsetWidth;
+        neighborRef.row.classList.add('coupled-flash');
+      }
+    }
+
+    const greenCount = this.countGreen();
+    if (this.onCoupledToggle) {
+      this.onCoupledToggle({ isCoupled: coupledChanged, greenCount });
+    }
+
+    if (this.allGreen() && this.hits >= this.requiredHits) {
+      this.cleared = true;
+      this._syncDom();
+      if (this.onQuestComplete) {
+        this.onQuestComplete(this.id);
+      }
+      return;
+    }
+
+    this._syncDom();
   }
 
   update(dt) {
     if (this.cleared) return;
 
-    const shielded = this.isSabotaged();
-    const speed = shielded ? 2.8 : 1.45;
+    const spiritDazed = this.hits >= this.requiredHits;
+    const speed = spiritDazed ? 0.9 : 1.95;
     this._spiritPhase += dt * speed;
 
-    // If player leaves settings restored for too long (> 6.5s) without shooting, spirit re-sabotages one control!
-    if (!shielded) {
-      this._resabotageTimer += dt;
-      if (this._resabotageTimer > 6.5) {
-        this._resabotageTimer = 0;
-        this._triggerSabotageWave(this.hits + 1);
+    // While spirit still needs Glöggpil hits, it periodically tries to poke/sabotage one switch
+    if (!spiritDazed) {
+      this._sabotageTimer += dt;
+      const rem = Math.max(0, this._sabotageInterval - this._sabotageTimer);
+      if (this._sabotageNoteEl) {
+        if (rem <= 2.5) {
+          this._sabotageNoteEl.textContent = `⚠️ Anden petar på reglagen om ${rem.toFixed(1)} s — skjut den!`;
+          this._sabotageNoteEl.classList.remove('vulnerable');
+        } else {
+          this._sabotageNoteEl.textContent = '👻 Skjut 2 glöggpilar på anden & gör alla 4 reglage gröna!';
+          this._sabotageNoteEl.classList.toggle('vulnerable', this.allGreen());
+        }
       }
-    } else {
-      this._resabotageTimer = 0;
+
+      if (this._sabotageTimer >= this._sabotageInterval) {
+        this._sabotageTimer = 0;
+        // Flip julfrid (or swishChannel) to keep the puzzle lively if player waits too long
+        const pickKey = this._isRowGreen('julfrid') ? 'julfrid' : 'swishChannel';
+        this.state[pickKey] = !this.state[pickKey];
+        const ref = this._rowRefs[pickKey];
+        if (ref?.row) {
+          ref.row.classList.remove('coupled-flash');
+          void ref.row.offsetWidth;
+          ref.row.classList.add('coupled-flash');
+        }
+        if (this.onSabotageBuzz) this.onSabotageBuzz();
+        this._syncDom();
+      }
+    } else if (this._sabotageNoteEl) {
+      this._sabotageNoteEl.textContent = '😵‍💫 Anden är yr! Slå om sista reglagen till grönt!';
+      this._sabotageNoteEl.classList.add('vulnerable');
     }
 
     if (this._spiritEl && this._arenaEl) {
       const rect = this._arenaEl.getBoundingClientRect();
       if (rect.width > 0) {
         const x = rect.width * (0.5 + Math.sin(this._spiritPhase) * 0.32);
-        const y = Math.max(36, rect.height * (0.56 + Math.cos(this._spiritPhase * 1.3) * 0.16));
+        const y = Math.max(38, rect.height * (0.58 + Math.cos(this._spiritPhase * 1.3) * 0.16));
         this._spiritEl.style.left = `${x.toFixed(1)}px`;
         this._spiritEl.style.top = `${y.toFixed(1)}px`;
       }
@@ -235,17 +331,17 @@ export class SettingsApp {
 
   getSpiritTargetNorm() {
     if (!this._spiritEl || !this.viewportEl) {
-      return { x: 0.5, y: 0.72, radius: 0.13 };
+      return { x: 0.5, y: 0.76, radius: 0.135 };
     }
     const vp = this.viewportEl.getBoundingClientRect();
     const rect = this._spiritEl.getBoundingClientRect();
     if (vp.width <= 0 || vp.height <= 0) {
-      return { x: 0.5, y: 0.72, radius: 0.13 };
+      return { x: 0.5, y: 0.76, radius: 0.135 };
     }
     return {
       x: (rect.left + rect.width * 0.5 - vp.left) / vp.width,
       y: (rect.top + rect.height * 0.5 - vp.top) / vp.height,
-      radius: 0.135,
+      radius: 0.14,
     };
   }
 
@@ -256,135 +352,99 @@ export class SettingsApp {
     const dist = Math.hypot(normX - target.x, normY - target.y);
 
     if (dist <= target.radius) {
-      if (this.isSabotaged()) {
-        if (this._spiritEl) {
-          this._spiritEl.classList.add('shield-bounce');
-          setTimeout(() => this._spiritEl && this._spiritEl.classList.remove('shield-bounce'), 260);
-        }
-        return {
-          hit: false,
-          blocked: true,
-          reason: '⚡ Sabotage-sköld! Slå av Flygplansläge, slå på Wi-Fi & höj Julstämningen först!',
-        };
-      }
-
-      this.hits += 1;
-      this._resabotageTimer = 0;
+      this.hits = Math.min(this.requiredHits, this.hits + 1);
+      // Reset spirit sabotage timer when hit!
+      this._sabotageTimer = 0;
 
       if (this._spiritEl) {
         this._spiritEl.classList.add('hit-flash');
         setTimeout(() => this._spiritEl && this._spiritEl.classList.remove('hit-flash'), 280);
       }
 
-      if (this.hits >= this.requiredHits) {
+      if (this.hits >= this.requiredHits && this.allGreen()) {
         this.cleared = true;
-        this.airplane = false;
-        this.wifi = true;
-        this.julstamning = 100;
         this._syncDom();
         return { hit: true, appCleared: true };
       }
 
-      // Wave 2 sabotage after 1st hit!
-      this._triggerSabotageWave(2);
-      return { hit: true, appCleared: false, triggeredSabotage: true };
+      this._syncDom();
+      return {
+        hit: true,
+        appCleared: false,
+        awaitingPuzzle: this.hits >= this.requiredHits && !this.allGreen(),
+      };
     }
 
     return { hit: false, nearMiss: dist <= target.radius * 1.8 };
   }
 
-  _triggerSabotageWave(wave) {
-    if (wave === 1) {
-      this.airplane = true;
-      this.wifi = false;
-      this.julstamning = 20;
-    } else {
-      this.airplane = true;
-      this.wifi = false;
-      this.julstamning = 15;
-    }
-    this._resabotageTimer = 0;
-    this._syncDom();
-  }
-
   _syncDom() {
-    const airplaneBad = this.airplane;
-    const wifiBad = !this.wifi;
-    const moodBad = this.julstamning < 75;
-    const shielded = this.isSabotaged();
+    const greenCount = this.countGreen();
+    const spiritDazed = this.hits >= this.requiredHits;
 
-    if (this._airplaneBtn) {
-      this._airplaneBtn.classList.toggle('on-warn', this.airplane);
-    }
-    if (this._wifiBtn) {
-      this._wifiBtn.classList.toggle('on-good', this.wifi);
-    }
-    if (this._moodSlider) {
-      this._moodSlider.value = String(this.julstamning);
-    }
-    if (this._moodBoostBtn) {
-      this._moodBoostBtn.classList.toggle('urgent', moodBad);
-    }
+    SWITCH_DEFS.forEach((def) => {
+      const ref = this._rowRefs[def.key];
+      if (!ref) return;
+      const val = this.state[def.key];
+      const isGreen = val === def.targetVal;
 
-    if (this._rowAirplane) this._rowAirplane.classList.toggle('sabotaged', airplaneBad);
-    if (this._rowWifi) this._rowWifi.classList.toggle('sabotaged', wifiBad);
-    if (this._rowMood) this._rowMood.classList.toggle('sabotaged', moodBad);
+      ref.row.classList.toggle('row-green', isGreen);
+      ref.row.classList.toggle('sabotaged', !isGreen);
 
-    if (this._statusAirplane) {
-      this._statusAirplane.textContent = airplaneBad ? '⚠️ Saboterad: PÅ (slå AV!)' : '✅ AV (Normal)';
-    }
-    if (this._statusWifi) {
-      this._statusWifi.textContent = wifiBad ? '⚠️ Saboterad: AV (slå PÅ!)' : '✅ Ansluten';
-    }
-    if (this._statusMood) {
-      this._statusMood.textContent = moodBad
-        ? `⚠️ Saboterad: ${this.julstamning}% (höj till ≥75%!)`
-        : `✅ ${this.julstamning}% — Max julmys!`;
-    }
+      // Visual switch position: ON = knob right, OFF = knob left; color = green if matches target, red/amber if wrong!
+      ref.btn.classList.toggle('pos-on', val);
+      ref.btn.classList.toggle('state-good', isGreen);
+      ref.btn.classList.toggle('state-bad', !isGreen);
 
-    if (this._shieldBadgeEl) {
-      this._shieldBadgeEl.textContent = this.cleared
-        ? '✅ Systemet återställt!'
-        : shielded
-        ? '⚡ Sabotage-sköld aktiv — återställ röda reglage ovan!'
-        : '🎯 Skölden nere — skjut glöggpil på anden nu!';
-      this._shieldBadgeEl.classList.toggle('vulnerable', !shielded && !this.cleared);
-    }
+      ref.pill.textContent = isGreen ? `✅ ${val ? 'PÅ' : 'AV'}` : `⚠️ ${val ? 'PÅ' : 'AV'}`;
+      ref.pill.classList.toggle('pill-good', isGreen);
+      ref.status.textContent = def.coupledHint;
+    });
 
+    if (this._spiritFaceEl) {
+      this._spiritFaceEl.textContent = spiritDazed ? '😵‍💫' : '👻';
+    }
     if (this._spiritEl) {
-      this._spiritEl.classList.toggle('shielded', shielded);
       this._spiritEl.classList.toggle('hidden', this.cleared);
     }
 
     if (this._hitPillEl) {
-      this._hitPillEl.textContent = `${this.hits} / ${this.requiredHits}`;
+      this._hitPillEl.textContent = `🟢 ${greenCount}/4 · 🎯 ${this.hits}/${this.requiredHits}`;
     }
+
     if (this._hintEl) {
-      this._hintEl.textContent = this.cleared
-        ? 'Systemet säkrat! Anden har ingenstans kvar att gömma sig...'
-        : shielded
-        ? 'Slå tillbaka reglagen så andens sköld slocknar!'
-        : 'Skölden är borta — sätt en glöggpil på anden!';
+      if (this.cleared) {
+        this._hintEl.textContent = 'Alla 4 reglage gröna! Swish-fällan låses upp...';
+      } else if (greenCount === 4 && !spiritDazed) {
+        const left = Math.max(0, this.requiredHits - this.hits);
+        this._hintEl.textContent = `✅ Alla 4 gröna! Sätt ${left} glöggpil${left === 1 ? '' : 'ar'} till på anden!`;
+      } else if (spiritDazed && greenCount < 4) {
+        this._hintEl.textContent = '🎯 Anden träffad! Knäck reglage-ordningen så alla 4 blir gröna!';
+      } else {
+        this._hintEl.textContent = 'Tips: Uppifrån och ner (Flygplan → Wi-Fi → Julfrid) löser kopplingen!';
+      }
     }
+
     if (this._clearedStampEl) {
-      this._clearedStampEl.classList.toggle('hidden', this.cleared === false);
+      this._clearedStampEl.classList.toggle('hidden', !this.cleared);
     }
 
     if (this.onSystemStatusChange) {
       this.onSystemStatusChange({
-        airplane: this.airplane,
-        wifi: this.wifi,
-        julstamning: this.julstamning,
+        airplane: this.state.airplane,
+        wifi: this.state.wifi,
+        swishChannel: this.state.swishChannel,
       });
     }
   }
 
   unmount() {
     if (this.onSystemStatusChange) {
-      this.onSystemStatusChange({ airplane: false, wifi: true, julstamning: 100 });
+      this.onSystemStatusChange({ airplane: false, wifi: true, swishChannel: true });
     }
     if (this.container) {
       this.container.innerHTML = '';
     }
+    this._rowRefs = {};
   }
 }

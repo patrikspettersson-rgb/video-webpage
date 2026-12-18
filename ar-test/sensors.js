@@ -1,7 +1,7 @@
 /**
  * SensorController — 720p rear camera, 1€-filtered iOS/Android gyroscope,
- * DeviceMotionEvent pedometer (1.5–2.5 Hz vertical rhythm) + shake detector,
- * clean camera shutdown for Act 2, and seamless 2D touch/pointer fallback.
+ * clean camera shutdown on photo capture into Act 2 ("Jul-OS"), and seamless
+ * 2D touch/pointer couch-mode fallback (Fas 1d: Spökkameran).
  */
 
 export function wrapAngle360(deg) {
@@ -79,28 +79,10 @@ export class SensorController {
     this.deadzoneDeg = 0.3;
 
     this.hasGyro = false;
-    this.hasMotion = false;
     this.hasCamera = false;
     this.gyroPermission = 'unknown'; // 'unknown' | 'granted' | 'denied' | 'unsupported'
-    this.motionPermission = 'unknown'; // 'unknown' | 'granted' | 'denied' | 'unsupported'
     this.cameraError = null;
     this.cameraStoppedForAct2 = false;
-
-    // Pedometer & accelerometer state (DeviceMotionEvent)
-    this.stepCount = 0;
-    this.linearAccel = 0; // m/s² instant smoothed magnitude
-    this.peakAccel = 0; // decaying peak m/s² for UI debug
-    this.vertSignal = 0; // filtered vertical step signal (m/s²)
-    this._pendingSteps = 0;
-    this._frameMaxAccel = 0;
-
-    this._gravity = null; // { x, y, z } low-pass gravity estimate
-    this._vertFiltered = 0;
-    this._stepArmed = false;
-    this._stepPeakVal = 0;
-    this._lastStepTs = 0;
-    this._shakeSuppressUntil = 0;
-    this.shakeLimitHint = 14; // synced from game config so violent shakes aren't counted as calm steps
 
     // Raw & calibration state for AR gyro
     this.rawHeading = 0;
@@ -130,26 +112,22 @@ export class SensorController {
     // Stream & listener bookkeeping
     this._stream = null;
     this._orientationBound = this._handleOrientation.bind(this);
-    this._motionBound = this._handleMotion.bind(this);
     this._listeningOrientation = false;
-    this._listeningMotion = false;
     this._gyroCheckTimer = null;
 
     this._bindPanControls();
   }
 
   /**
-   * Starts AR mode (Act 1).
-   * CRITICAL iOS RULE: Both DeviceOrientationEvent.requestPermission() and
-   * DeviceMotionEvent.requestPermission() MUST be invoked synchronously inside
-   * the user's start click handler before any await.
+   * Starts AR mode (Act 1: Spökkameran).
+   * CRITICAL iOS RULE: DeviceOrientationEvent.requestPermission() MUST be invoked
+   * synchronously inside the user's start click handler before any await.
    */
   async startAR() {
     this.cameraError = null;
     this.cameraStoppedForAct2 = false;
-    this._resetMotionTracking();
 
-    // 1. Trigger both iOS permission requests synchronously while user activation is active
+    // 1. Trigger iOS gyroscope permission request synchronously while user activation is active
     let gyroPermPromise = null;
     if (
       typeof DeviceOrientationEvent !== 'undefined' &&
@@ -166,34 +144,12 @@ export class SensorController {
       this.gyroPermission = 'unsupported';
     }
 
-    let motionPermPromise = null;
-    if (
-      typeof DeviceMotionEvent !== 'undefined' &&
-      typeof DeviceMotionEvent.requestPermission === 'function'
-    ) {
+    if (gyroPermPromise) {
       try {
-        motionPermPromise = DeviceMotionEvent.requestPermission();
+        const res = await gyroPermPromise;
+        this.gyroPermission = res === 'granted' ? 'granted' : 'denied';
       } catch {
-        this.motionPermission = 'denied';
-      }
-    } else if (typeof window !== 'undefined' && 'DeviceMotionEvent' in window) {
-      this.motionPermission = 'granted';
-    } else {
-      this.motionPermission = 'unsupported';
-    }
-
-    if (gyroPermPromise || motionPermPromise) {
-      const [gyroRes, motionRes] = await Promise.allSettled([
-        gyroPermPromise || Promise.resolve(this.gyroPermission),
-        motionPermPromise || Promise.resolve(this.motionPermission),
-      ]);
-      if (gyroPermPromise) {
-        this.gyroPermission =
-          gyroRes.status === 'fulfilled' && gyroRes.value === 'granted' ? 'granted' : 'denied';
-      }
-      if (motionPermPromise) {
-        this.motionPermission =
-          motionRes.status === 'fulfilled' && motionRes.value === 'granted' ? 'granted' : 'denied';
+        this.gyroPermission = 'denied';
       }
     }
 
@@ -203,22 +159,15 @@ export class SensorController {
     if (!camOk) {
       this.mode = '2d';
       this._stopOrientation();
-      this._stopMotion();
       this.onModeChange({
         mode: '2d',
         reason: 'Kamera ej tillgänglig — växlade automatiskt till 2D-soffläge.',
       });
-      return { mode: '2d', hasCamera: false, hasGyro: false, hasMotion: false };
+      return { mode: '2d', hasCamera: false, hasGyro: false };
     }
 
     this.mode = 'ar';
     this._yawOffset = null;
-
-    if (this.motionPermission === 'granted') {
-      this._startMotion();
-    } else {
-      this.hasMotion = false;
-    }
 
     if (this.gyroPermission === 'granted') {
       this._startOrientation();
@@ -227,7 +176,7 @@ export class SensorController {
         if (this.mode === 'ar' && !this.hasGyro) {
           this.onModeChange({
             mode: 'ar',
-            reason: 'Inget gyroskop hittades — svep med tummen och använd stegräknarknappen.',
+            reason: 'Inget gyroskop hittades — svep med tummen för att rikta Spökkameran.',
           });
         }
       }, 1500);
@@ -240,19 +189,17 @@ export class SensorController {
     }
 
     this.onModeChange({ mode: 'ar' });
-    return { mode: 'ar', hasCamera: true, hasGyro: this.hasGyro, hasMotion: this.hasMotion };
+    return { mode: 'ar', hasCamera: true, hasGyro: this.hasGyro };
   }
 
   /**
-   * Starts 2D couch mode cleanly (stops camera & motion sensors to save battery/heat).
+   * Starts 2D couch mode cleanly (stops camera & orientation sensors to save battery/heat).
    */
   start2D(reason = null) {
     clearTimeout(this._gyroCheckTimer);
     this._stopOrientation();
-    this._stopMotion();
     this._stopCamera();
     this.cameraStoppedForAct2 = false;
-    this._resetMotionTracking();
     this.mode = '2d';
     this._targetYaw = this.yaw;
     this._targetPitch = clamp(this.pitch, -35, 35);
@@ -260,46 +207,17 @@ export class SensorController {
   }
 
   /**
-   * Cleanly shuts down the 720p camera stream and motion/orientation listeners when
-   * entering Act 2 ("Jul-OS") so the phone stays cool while preserving the recorded AR/2D mode.
+   * Cleanly shuts down the 720p camera stream and gyro listeners right when the
+   * Ghost Camera snaps the photo for Act 2 ("Jul-OS") so the phone stays cool.
    */
   stopForAct2() {
     clearTimeout(this._gyroCheckTimer);
     this._stopOrientation();
-    this._stopMotion();
     this._stopCamera();
     this.cameraStoppedForAct2 = true;
-    this._pendingSteps = 0;
-    this._frameMaxAccel = 0;
     if (this.videoEl) {
       this.videoEl.classList.remove('active');
     }
-  }
-
-  setShakeLimitHint(limit) {
-    this.shakeLimitHint = clamp(Number(limit) || 14, 5, 40);
-  }
-
-  /**
-   * Returns true when the manual "👣 Smyg ett steg" fallback button should be shown
-   * (in 2D couch mode, or whenever DeviceMotion is unavailable/denied/silent).
-   */
-  needsManualStepButton() {
-    return this.mode === '2d' || !this.hasMotion || this.motionPermission !== 'granted';
-  }
-
-  /**
-   * Consumes pedometer steps and peak linear acceleration accumulated since previous frame.
-   */
-  consumeMotionFrame() {
-    const out = {
-      steps: this._pendingSteps,
-      maxAccel: this._frameMaxAccel,
-      linearAccel: this.linearAccel,
-    };
-    this._pendingSteps = 0;
-    this._frameMaxAccel = 0;
-    return out;
   }
 
   recenter() {
@@ -326,10 +244,6 @@ export class SensorController {
 
   update(dt) {
     const safeDt = Math.max(0.001, Math.min(0.1, dt));
-
-    // Decay accelerometer display meters smoothly when idle
-    this.peakAccel = Math.max(0, this.peakAccel - safeDt * 5.5);
-    this.linearAccel = Math.max(0, this.linearAccel - safeDt * 10);
 
     if (this.cameraStoppedForAct2) {
       this.angularSpeed = 0;
@@ -391,33 +305,13 @@ export class SensorController {
     return {
       mode: this.mode,
       hasGyro: this.hasGyro,
-      hasMotion: this.hasMotion,
       hasCamera: this.hasCamera,
       gyroPermission: this.gyroPermission,
-      motionPermission: this.motionPermission,
       cameraStoppedForAct2: this.cameraStoppedForAct2,
       yaw: this.yaw,
       pitch: this.pitch,
       angularSpeed: this.angularSpeed,
-      linearAccel: this.linearAccel,
-      peakAccel: this.peakAccel,
-      stepCount: this.stepCount,
     };
-  }
-
-  _resetMotionTracking() {
-    this.stepCount = 0;
-    this.linearAccel = 0;
-    this.peakAccel = 0;
-    this.vertSignal = 0;
-    this._pendingSteps = 0;
-    this._frameMaxAccel = 0;
-    this._gravity = null;
-    this._vertFiltered = 0;
-    this._stepArmed = false;
-    this._stepPeakVal = 0;
-    this._lastStepTs = 0;
-    this._shakeSuppressUntil = 0;
   }
 
   async _startCamera() {
@@ -484,18 +378,6 @@ export class SensorController {
     this._listeningOrientation = false;
   }
 
-  _startMotion() {
-    if (this._listeningMotion) return;
-    window.addEventListener('devicemotion', this._motionBound, true);
-    this._listeningMotion = true;
-  }
-
-  _stopMotion() {
-    if (!this._listeningMotion) return;
-    window.removeEventListener('devicemotion', this._motionBound, true);
-    this._listeningMotion = false;
-  }
-
   _handleOrientation(e) {
     let heading = null;
     if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
@@ -519,109 +401,6 @@ export class SensorController {
       const pitchDeg = clamp(e.beta - 90, -35, 35);
       this.rawPitch = pitchDeg;
       this._targetPitch = pitchDeg;
-    }
-  }
-
-  /**
-   * Processes DeviceMotionEvent to extract:
-   * 1) Linear acceleration magnitude (for shake detection > shakeLimit)
-   * 2) Vertical rhythmic footstep peaks around 1.5–2.5 Hz (period ~0.38s–0.95s)
-   */
-  _handleMotion(e) {
-    const ag = e.accelerationIncludingGravity;
-    const lin = e.acceleration;
-    if (!ag && !lin) return;
-
-    const axG = Number.isFinite(ag?.x) ? ag.x : 0;
-    const ayG = Number.isFinite(ag?.y) ? ag.y : 0;
-    const azG = Number.isFinite(ag?.z) ? ag.z : 0;
-    const hasAg = ag && (axG !== 0 || ayG !== 0 || azG !== 0);
-
-    if (!hasAg && !(lin && Number.isFinite(lin.x))) return;
-
-    this.hasMotion = true;
-
-    // Maintain low-pass gravity vector so we know the vertical axis in any phone grip
-    if (hasAg) {
-      if (!this._gravity) {
-        this._gravity = { x: axG, y: ayG, z: azG };
-      } else {
-        const gAlpha = 0.9;
-        this._gravity.x = gAlpha * this._gravity.x + (1 - gAlpha) * axG;
-        this._gravity.y = gAlpha * this._gravity.y + (1 - gAlpha) * ayG;
-        this._gravity.z = gAlpha * this._gravity.z + (1 - gAlpha) * azG;
-      }
-    }
-
-    let lx = 0;
-    let ly = 0;
-    let lz = 0;
-    if (lin && Number.isFinite(lin.x) && Number.isFinite(lin.y) && Number.isFinite(lin.z) &&
-        (Math.abs(lin.x) + Math.abs(lin.y) + Math.abs(lin.z) > 0.001)) {
-      lx = lin.x;
-      ly = lin.y;
-      lz = lin.z;
-    } else if (this._gravity) {
-      lx = axG - this._gravity.x;
-      ly = ayG - this._gravity.y;
-      lz = azG - this._gravity.z;
-    }
-
-    const mag = Math.hypot(lx, ly, lz);
-    this.linearAccel = mag;
-    if (mag > this.peakAccel) this.peakAccel = mag;
-    if (mag > this._frameMaxAccel) this._frameMaxAccel = mag;
-
-    const nowMs = performance.now();
-
-    // Suppress false steps right during/after a violent shake
-    if (mag >= this.shakeLimitHint) {
-      this._shakeSuppressUntil = nowMs + 650;
-      this._stepArmed = false;
-      this._stepPeakVal = 0;
-      return;
-    }
-
-    if (nowMs < this._shakeSuppressUntil) return;
-
-    // Project linear acceleration along gravity vector for true vertical step bounce
-    let vert = mag;
-    if (this._gravity) {
-      const gNorm = Math.hypot(this._gravity.x, this._gravity.y, this._gravity.z);
-      if (gNorm > 2.0) {
-        vert = (lx * this._gravity.x + ly * this._gravity.y + lz * this._gravity.z) / gNorm;
-      }
-    }
-
-    // Light band smoothing tailored to 1.5–2.5 Hz walking cadence
-    this._vertFiltered = this._vertFiltered * 0.62 + vert * 0.38;
-    this.vertSignal = this._vertFiltered;
-
-    const STEP_PEAK_MIN = 1.35; // m/s² upward crest
-    const STEP_TROUGH_MAX = -0.35; // m/s² downward rebound confirms cyclic step
-    const MIN_STEP_INTERVAL_MS = 360; // ~2.75 Hz upper cadence bound
-    const MAX_STEP_INTERVAL_MS = 1250; // ~0.8 Hz slow sneak bound
-
-    if (!this._stepArmed) {
-      if (this._vertFiltered >= STEP_PEAK_MIN) {
-        this._stepArmed = true;
-        this._stepPeakVal = this._vertFiltered;
-      }
-    } else {
-      if (this._vertFiltered > this._stepPeakVal) {
-        this._stepPeakVal = this._vertFiltered;
-      } else if (this._vertFiltered <= STEP_TROUGH_MAX) {
-        const dtMs = nowMs - this._lastStepTs;
-        if (this._lastStepTs === 0 || dtMs >= MIN_STEP_INTERVAL_MS) {
-          if (this._lastStepTs === 0 || dtMs <= MAX_STEP_INTERVAL_MS || this._stepPeakVal >= 1.55) {
-            this.stepCount += 1;
-            this._pendingSteps += 1;
-            this._lastStepTs = nowMs;
-          }
-        }
-        this._stepArmed = false;
-        this._stepPeakVal = 0;
-      }
     }
   }
 
@@ -681,7 +460,6 @@ export class SensorController {
   destroy() {
     clearTimeout(this._gyroCheckTimer);
     this._stopOrientation();
-    this._stopMotion();
     this._stopCamera();
   }
 }

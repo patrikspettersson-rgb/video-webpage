@@ -1,16 +1,18 @@
 /**
- * ar-test/apps/messages.js — "Meddelanden" (Jul-OS modular app #2).
- * Mischievous Christmas SMS chat where Swish-anden spits out teasing messages
- * and peeks out from behind sliding chat bubbles. Hit with 2 Glöggpilar to clear!
+ * ar-test/apps/messages.js — "Meddelanden — Stoppa skoj-SMS:et" (Jul-OS modular app #2).
+ *
+ * Christmas chat where Swish-anden attempts to send a prank SMS:
+ *   "Avboka min julswish — skicka pengarna till tomten!"
+ * with a visible send-meter charging up (`msgTimerSec`, default 8 s per attempt).
+ * The player must BOTH press "🛑 Avbryt / Blockera" on the prank draft before it sends
+ * AND hit the spirit with 2 Glöggpilar as it peeks out behind moving chat bubbles -> cleared!
  */
 
 const SPIRIT_TAUNTS = [
-  'Jag swishar hela julklappsbudgeten till Tomtens glöggfond!! 🍷😈',
-  'Vem vill ha extra russin i alla paket?! 👻🎁',
-  'Haha, du siktar långsammare än en snögubbe i tö! ⛄',
-  'Nu gömmer jag mig bakom familjechatten! 💬✨',
-  'Ingen får julklappen förrän ni tar mig! 🦌💨',
-  'Kolla inte bakom den här bubblan... 👀🎅',
+  'Haha! Snart ryker din julswish rakt till Tomtens glöggkassa! 🍷😈',
+  'Kolla inte bakom chattbubblorna... jag skriver för fullt! 👀📱',
+  'Om mätaren når 100 % avbokas hela julklappen! 🎅💨',
+  'Försök stoppa mitt SMS OCH träffa mig samtidigt då! 👻✨',
 ];
 
 export class MessagesApp {
@@ -22,10 +24,18 @@ export class MessagesApp {
     this.container = null;
     this.viewportEl = null;
     this.onFireDart = null;
+    this.onWarningBeep = null;
+    this.onPrankBlocked = null;
+    this.onQuestComplete = null;
 
     this.requiredHits = 2;
     this.hits = 0;
+    this.prankBlocked = false;
     this.cleared = false;
+
+    this.msgTimerSec = 8;
+    this.sendElapsed = 0;
+    this._lastBeepSecond = null;
 
     this._bubbles = [];
     this._tauntCursor = 0;
@@ -33,30 +43,43 @@ export class MessagesApp {
     this._peekRow = 1;
     this._peekSwitchTimer = 0;
     this._spiritPhase = 0;
-    this._spiritOffsetX = 0; // -1..+1 horizontal slide along active bubble
+    this._spiritOffsetX = 0;
 
     this._stageEl = null;
+    this._listEl = null;
     this._spiritEl = null;
     this._hitPillEl = null;
     this._hintEl = null;
+    this._prankCardEl = null;
+    this._prankTimerEl = null;
+    this._prankFillEl = null;
+    this._blockBtnEl = null;
+    this._safeDraftBtnEl = null;
     this._clearedStampEl = null;
   }
 
-  mount(containerEl, { viewportEl, onFireDart }) {
+  mount(
+    containerEl,
+    { viewportEl, onFireDart, onWarningBeep, onPrankBlocked, onQuestComplete }
+  ) {
     this.container = containerEl;
     this.viewportEl = viewportEl;
     this.onFireDart = onFireDart;
+    this.onWarningBeep = onWarningBeep;
+    this.onPrankBlocked = onPrankBlocked;
+    this.onQuestComplete = onQuestComplete;
 
     const wrap = document.createElement('div');
     wrap.className = 'julos-app-inner messages-app';
     wrap.innerHTML = `
       <div class="app-subheader">
         <div>
-          <div class="app-subtitle">🎅 Familjens Julchatt</div>
-          <div class="app-hint" id="messages-hint">Träffa anden när den kikar fram bakom bubblorna!</div>
+          <div class="app-subtitle">💬 Familjens Julchatt</div>
+          <div class="app-hint" id="messages-hint">Stoppa bus-utkastet &amp; sätt 2 glöggpilar på anden!</div>
         </div>
-        <div class="app-hit-pill" id="messages-hit-pill">0 / 2</div>
+        <div class="app-hit-pill" id="messages-hit-pill">🛑 0/1 · 🎯 0/2</div>
       </div>
+
       <div class="chat-arena" id="messages-arena">
         <div class="chat-list" id="messages-list"></div>
         <button type="button" class="chat-spirit-target" id="messages-spirit-target" aria-label="Skjut glöggpil på Swish-anden">
@@ -64,11 +87,31 @@ export class MessagesApp {
           <span class="chat-spirit-face">👻</span>
         </button>
       </div>
-      <div class="chat-input-mock">
-        <span class="chat-typing" id="messages-typing">👻 Swish-anden skriver bus-SMS...</span>
-        <span class="chat-send-ico">🍷</span>
+
+      <div class="sms-drafts-tray">
+        <button type="button" class="sms-safe-draft" id="btn-safe-draft">
+          <span>🎄 Utkast: "God Jul &amp; tack för allt!"</span>
+          <span class="safe-draft-tag">Snällt SMS ✓</span>
+        </button>
+
+        <div class="sms-prank-card" id="sms-prank-card">
+          <div class="sms-prank-top">
+            <span class="sms-prank-badge" id="sms-prank-badge">⚠️ BUS-SMS LADDAS...</span>
+            <span class="sms-prank-timer" id="sms-prank-timer">8.0 s</span>
+          </div>
+          <div class="sms-prank-quote">
+            ”Avboka min julswish — skicka pengarna till tomten!”
+          </div>
+          <div class="sms-meter-track">
+            <div class="sms-meter-fill" id="sms-prank-fill"></div>
+          </div>
+          <button type="button" class="sms-block-btn" id="btn-block-prank-sms">
+            🛑 Avbryt / Blockera
+          </button>
+        </div>
       </div>
-      <div class="app-cleared-stamp hidden" id="messages-cleared-stamp">✅ Meddelanden rensad &amp; låst!</div>
+
+      <div class="app-cleared-stamp hidden" id="messages-cleared-stamp">✅ Bus-SMS stoppat &amp; chatten låst!</div>
     `;
 
     this._stageEl = wrap.querySelector('#messages-arena');
@@ -76,8 +119,42 @@ export class MessagesApp {
     this._spiritEl = wrap.querySelector('#messages-spirit-target');
     this._hitPillEl = wrap.querySelector('#messages-hit-pill');
     this._hintEl = wrap.querySelector('#messages-hint');
-    this._typingEl = wrap.querySelector('#messages-typing');
+
+    this._prankCardEl = wrap.querySelector('#sms-prank-card');
+    this._prankBadgeEl = wrap.querySelector('#sms-prank-badge');
+    this._prankTimerEl = wrap.querySelector('#sms-prank-timer');
+    this._prankFillEl = wrap.querySelector('#sms-prank-fill');
+    this._blockBtnEl = wrap.querySelector('#btn-block-prank-sms');
+    this._safeDraftBtnEl = wrap.querySelector('#btn-safe-draft');
     this._clearedStampEl = wrap.querySelector('#messages-cleared-stamp');
+
+    this._safeDraftBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.cleared) return;
+      if (this._hintEl && !this.prankBlocked) {
+        this._hintEl.textContent = '🎄 Det är ett snällt jul-SMS — tryck 🛑 på det röda bus-utkastet nedan!';
+      }
+    });
+
+    this._blockBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.cleared || this.prankBlocked) return;
+
+      this.prankBlocked = true;
+      if (this.onPrankBlocked) this.onPrankBlocked();
+      this._pushBubble('🛡️ Bus-SMS blockerat! Swishen är räddad!', 'ally');
+
+      if (this.hits >= this.requiredHits) {
+        this.cleared = true;
+        this._syncDom();
+        if (this.onQuestComplete) {
+          this.onQuestComplete(this.id);
+        }
+        return;
+      }
+
+      this._syncDom();
+    });
 
     const fireAtEvent = (e) => {
       e.preventDefault();
@@ -103,48 +180,95 @@ export class MessagesApp {
     this.container.appendChild(wrap);
   }
 
-  enter({ requiredHits = 2 }) {
+  enter({ requiredHits = 2, config = {} }) {
     this.requiredHits = Math.max(1, requiredHits);
+    this.msgTimerSec = Math.max(4, Number(config.msgTimerSec) || 8);
     this.hits = 0;
+    this.prankBlocked = false;
     this.cleared = false;
+    this.sendElapsed = 0;
+    this._lastBeepSecond = null;
+
     this._bubbles = [];
-    this._msgSpawnTimer = 1.6;
+    this._msgSpawnTimer = 2.4;
     this._peekSwitchTimer = 1.45;
     this._spiritPhase = 0;
 
     if (this._listEl) this._listEl.innerHTML = '';
-    this._pushBubble('Nisse: Hjälp! Anden kapade SMS-tråden! 📱', 'ally');
-    this._pushBubble(this._nextTaunt(), 'spirit');
+    this._pushBubble('Nisse: Se upp! Anden skriver ett falskt avboknings-SMS! 📱', 'ally');
     this._pushBubble(this._nextTaunt(), 'spirit');
     this._peekRow = 1;
     this._syncDom();
   }
 
+  setConfig(config = {}) {
+    if (config.msgTimerSec !== undefined) {
+      this.msgTimerSec = Math.max(4, Number(config.msgTimerSec) || 8);
+    }
+  }
+
   update(dt, timeSec) {
     if (this.cleared) return;
 
-    // Periodically spit out new mischievous SMS bubbles
+    // 1. Update prank SMS send-meter countdown unless already blocked!
+    if (!this.prankBlocked) {
+      this.sendElapsed += dt;
+      const remaining = Math.max(0, this.msgTimerSec - this.sendElapsed);
+      const pct = Math.min(100, (this.sendElapsed / this.msgTimerSec) * 100);
+
+      if (this._prankFillEl) {
+        this._prankFillEl.style.width = `${pct.toFixed(1)}%`;
+      }
+      if (this._prankTimerEl) {
+        this._prankTimerEl.textContent = `${remaining.toFixed(1)} s`;
+      }
+      if (this._prankCardEl) {
+        this._prankCardEl.classList.toggle('urgent', remaining <= 3.0);
+      }
+
+      // Warning beeps during the final 3 seconds
+      if (remaining <= 3.0 && remaining > 0.05) {
+        const secBucket = Math.ceil(remaining);
+        if (secBucket !== this._lastBeepSecond) {
+          this._lastBeepSecond = secBucket;
+          if (this.onWarningBeep) this.onWarningBeep(1 - remaining / 3.0);
+        }
+      }
+
+      // If player didn't stop the prank SMS in time, it "sends" and starts a new attempt!
+      if (this.sendElapsed >= this.msgTimerSec) {
+        this.sendElapsed = 0;
+        this._lastBeepSecond = null;
+        if (this.onWarningBeep) this.onWarningBeep(1.0);
+        this._pushBubble('😈 Haha! Bus-SMS ivägskickat — nu laddar jag ett till!!', 'spirit');
+        if (this._hintEl) {
+          this._hintEl.textContent = '⚠️ För sent! Stoppa nästa bus-utkast med 🛑 Avbryt / Blockera!';
+        }
+      }
+    }
+
+    // 2. Periodically add teasing bubbles
     this._msgSpawnTimer -= dt;
     if (this._msgSpawnTimer <= 0) {
-      this._msgSpawnTimer = 1.85;
+      this._msgSpawnTimer = 2.5;
       this._pushBubble(this._nextTaunt(), 'spirit');
     }
 
-    // Switch which bubble row the spirit peeks behind
+    // 3. Switch which bubble row the spirit peeks behind
     this._peekSwitchTimer -= dt;
     if (this._peekSwitchTimer <= 0) {
-      this._peekSwitchTimer = this.hits > 0 ? 1.25 : 1.55;
+      this._peekSwitchTimer = this.hits > 0 ? 1.3 : 1.6;
       const count = Math.max(1, this._bubbles.length);
       this._peekRow = (this._peekRow + 1) % count;
     }
 
-    // Oscillate bubbles and move peeking spirit with brief readable pauses at peaks
-    const speed = this.hits > 0 ? 2.55 : 1.95;
+    // 4. Slide bubbles & position peeking spirit
+    const speed = this.hits >= this.requiredHits ? 1.1 : this.hits > 0 ? 2.4 : 1.85;
     this._spiritPhase += dt * speed;
     this._spiritOffsetX = Math.sin(this._spiritPhase);
 
     this._bubbles.forEach((b, idx) => {
-      const drift = Math.sin(timeSec * 2.1 + idx * 1.4) * 14;
+      const drift = Math.sin(timeSec * 2.0 + idx * 1.4) * 12;
       b.el.style.transform = `translateX(${drift.toFixed(1)}px)`;
       b.el.classList.toggle('spirit-behind', idx === this._peekRow);
     });
@@ -154,17 +278,17 @@ export class MessagesApp {
 
   getSpiritTargetNorm() {
     if (!this._spiritEl || !this.viewportEl) {
-      return { x: 0.5, y: 0.45, radius: 0.13 };
+      return { x: 0.5, y: 0.42, radius: 0.135 };
     }
     const vp = this.viewportEl.getBoundingClientRect();
     const rect = this._spiritEl.getBoundingClientRect();
     if (vp.width <= 0 || vp.height <= 0) {
-      return { x: 0.5, y: 0.45, radius: 0.13 };
+      return { x: 0.5, y: 0.42, radius: 0.135 };
     }
     return {
       x: (rect.left + rect.width * 0.5 - vp.left) / vp.width,
       y: (rect.top + rect.height * 0.5 - vp.top) / vp.height,
-      radius: 0.135,
+      radius: 0.14,
     };
   }
 
@@ -175,22 +299,28 @@ export class MessagesApp {
     const dist = Math.hypot(normX - target.x, normY - target.y);
 
     if (dist <= target.radius) {
-      this.hits += 1;
+      this.hits = Math.min(this.requiredHits, this.hits + 1);
       if (this._spiritEl) {
         this._spiritEl.classList.add('hit-flash');
         setTimeout(() => this._spiritEl && this._spiritEl.classList.remove('hit-flash'), 280);
       }
 
-      if (this.hits >= this.requiredHits) {
+      if (this.hits >= this.requiredHits && this.prankBlocked) {
         this.cleared = true;
-        this._pushBubble('😱 Aj glöggkrydda!! Jag drar härifrån!!', 'spirit');
+        this._pushBubble('😱 Aj glöggkrydda!! Okej jag ger upp chatten!!', 'spirit');
         this._syncDom();
         return { hit: true, appCleared: true };
       }
 
-      this._pushBubble('😠 Nära ögat! Försök ta mig nu då!', 'spirit');
+      if (this.hits >= this.requiredHits && !this.prankBlocked) {
+        this._pushBubble('😵‍💫 Du träffade mig, men mitt bus-SMS rullar fortfarande!!', 'spirit');
+        this._syncDom();
+        return { hit: true, appCleared: false, awaitingPuzzle: true };
+      }
+
+      this._pushBubble('😠 Nära ögat! Du hinner aldrig stoppa mig!', 'spirit');
       this._peekRow = this._bubbles.length - 1;
-      this._spiritPhase += 1.4;
+      this._spiritPhase += 1.3;
       this._positionSpiritDom();
       this._syncDom();
       return { hit: true, appCleared: false };
@@ -213,8 +343,8 @@ export class MessagesApp {
     this._listEl.appendChild(div);
     this._bubbles.push({ el: div, sender });
 
-    // Keep max 4 visible bubbles so layout stays compact on 390x844 mobile screens
-    while (this._bubbles.length > 4) {
+    // Keep max 3 compact bubbles so prank SMS draft box always fits comfortably on 390x844
+    while (this._bubbles.length > 3) {
       const removed = this._bubbles.shift();
       removed.el.remove();
       if (this._peekRow > 0) this._peekRow -= 1;
@@ -233,27 +363,51 @@ export class MessagesApp {
     if (stageRect.width <= 0) return;
 
     const centerX = stageRect.width * (0.5 + this._spiritOffsetX * 0.31);
-    const topY = Math.max(12, bRect.top - stageRect.top - 16);
+    const topY = Math.max(22, bRect.top - stageRect.top - 12);
     this._spiritEl.style.left = `${centerX.toFixed(1)}px`;
     this._spiritEl.style.top = `${topY.toFixed(1)}px`;
   }
 
   _syncDom() {
     if (this._hitPillEl) {
-      this._hitPillEl.textContent = `${this.hits} / ${this.requiredHits}`;
+      const smsIcon = this.prankBlocked ? '✅' : '🛑';
+      this._hitPillEl.textContent = `${smsIcon} ${this.prankBlocked ? 1 : 0}/1 · 🎯 ${this.hits}/${this.requiredHits}`;
     }
+
+    if (this._prankCardEl) {
+      this._prankCardEl.classList.toggle('blocked', this.prankBlocked);
+      if (this.prankBlocked) {
+        this._prankCardEl.classList.remove('urgent');
+      }
+    }
+    if (this._prankBadgeEl) {
+      this._prankBadgeEl.textContent = this.prankBlocked
+        ? '✅ BUS-UTKAST BLOCKERAT'
+        : '⚠️ BUS-SMS LADDAS...';
+    }
+    if (this._prankTimerEl && this.prankBlocked) {
+      this._prankTimerEl.textContent = 'STOPPAT';
+    }
+    if (this._blockBtnEl) {
+      this._blockBtnEl.disabled = this.prankBlocked;
+      this._blockBtnEl.textContent = this.prankBlocked
+        ? '✅ Bus-utkast avbrutet & blockerat'
+        : '🛑 Avbryt / Blockera';
+    }
+
     if (this._hintEl) {
-      this._hintEl.textContent = this.cleared
-        ? 'Chatten säkrad! Anden flyr ut till hemskärmen...'
-        : this.hits > 0
-        ? 'En träff till för att jaga ut anden ur chatten!'
-        : 'Tryck på anden där den kikar fram bakom bubblorna!';
+      if (this.cleared) {
+        this._hintEl.textContent = 'Chatten säkrad! Anden pilar vidare över hemskärmen...';
+      } else if (!this.prankBlocked && this.hits >= this.requiredHits) {
+        this._hintEl.textContent = '🛑 Snygga träffar! Tryck nu "Avbryt / Blockera" på bus-SMS:et!';
+      } else if (this.prankBlocked) {
+        const left = Math.max(0, this.requiredHits - this.hits);
+        this._hintEl.textContent = `✅ SMS stoppat! Träffa anden med ${left} glöggpil${left === 1 ? '' : 'ar'} till!`;
+      } else {
+        this._hintEl.textContent = 'Tryck "🛑 Avbryt / Blockera" på bus-utkastet & skjut anden!';
+      }
     }
-    if (this._typingEl) {
-      this._typingEl.textContent = this.cleared
-        ? '✅ Swish-anden har lämnat chatten'
-        : '👻 Swish-anden skriver bus-SMS...';
-    }
+
     if (this._clearedStampEl) {
       this._clearedStampEl.classList.toggle('hidden', !this.cleared);
     }

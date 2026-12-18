@@ -1,17 +1,23 @@
 /**
- * SoundEngine — Pure Web Audio API synthesis + optional haptic feedback for Fas 1c (2-Act Design).
- * Act 1: Approaching stealth pulse, sneaky footsteps, spooked backoff, and suction vortex into phone.
- * Act 2 (Jul-OS): Smartphone notification ping, app open/cleared chimes, glöggpil fire/hit/swoosh,
- *                 Settings toggle clicks & sabotage buzz, and Swish victory fanfare.
+ * SoundEngine — Pure Web Audio API synthesis + optional haptic feedback for Fas 1d.
+ *
+ * Act 1 ("Spökkameran"):
+ *   - Camera focus tone (cleaner/purer harmonic tone as sharpness approaches 1.0)
+ *   - Mischievous depth-of-field shift giggle
+ *   - Camera green-lock AF double-beep + mechanical shutter click
+ *   - Photo-frame swish diving straight into Jul-OS Bilder icon
+ *
+ * Act 2 ("Jul-OS"):
+ *   - Frost wipe crystalline shimmer (Bilder)
+ *   - Chat countdown warning beep + prank SMS blocked stamp (Meddelanden)
+ *   - Coupled toggle relay clicks + sabotage buzz (Inställningar)
+ *   - Push notification ping, Glöggpil fire/swoosh/hit/ice-bounce, app cleared & Swish victory fanfare
  */
 export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
-    this._pulseCooldown = 0.55;
-    this._vortexActive = false;
-    this._vortexNodes = null;
-    this._vortexHapticTimer = 0;
+    this._lastFocusGrainTs = 0;
   }
 
   unlock() {
@@ -32,9 +38,6 @@ export class SoundEngine {
 
   setMuted(muted) {
     this.muted = Boolean(muted);
-    if (this.muted) {
-      this.stopSuckVortex();
-    }
   }
 
   vibrate(pattern) {
@@ -68,133 +71,160 @@ export class SoundEngine {
   }
 
   /**
-   * Act 1: Approaching stealth pulse as player sneaks from 4.5 m toward < 0.8 m.
-   * @param {number} dt
-   * @param {number} closeness 0 (far) .. 1 (capture range)
-   * @param {boolean} isFacing true when looking in green direction toward spirit
-   * @param {boolean} active
+   * Act 1: Camera focus feedback tone while dragging the focus slider.
+   * Warbly/detuned low tone when blurry -> converges to a pure, crystal-clear harmonic near sharpness 1.0!
+   * @param {number} sharpness 0 (blurry) .. 1 (razor-sharp)
+   * @param {boolean} inViewfinder
    */
-  updateStealthPulse(dt, closeness, isFacing, active) {
-    if (!active || this._vortexActive || !this._ready()) return;
-    this._pulseCooldown -= dt;
-    if (this._pulseCooldown <= 0) {
-      const c = Math.max(0, Math.min(1, closeness));
-      this._playApproachPulse(c, isFacing);
-      const baseInterval = isFacing ? 1.05 - c * 0.72 : 1.35 - c * 0.55;
-      this._pulseCooldown = Math.max(0.26, baseInterval);
-    }
-  }
-
-  _playApproachPulse(closeness, isFacing) {
+  playFocusTone(sharpness = 0.5, inViewfinder = true) {
     if (!this._ready()) return;
+    const perfNow = performance.now();
+    if (perfNow - this._lastFocusGrainTs < 55) return;
+    this._lastFocusGrainTs = perfNow;
+
+    const s = Math.max(0, Math.min(1, sharpness));
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
 
-    const baseFreq = (isFacing ? 220 : 150) + closeness * (isFacing ? 360 : 180);
-    const peakGain = (isFacing ? 0.045 : 0.028) + closeness * 0.05;
+    const baseFreq = (inViewfinder ? 310 : 240) + s * (inViewfinder ? 520 : 320);
+    // Detune shrinks to 0 Hz right as sharpness reaches 1.0 -> pure crystal tone!
+    const detuneHz = (1 - s) * 28;
 
-    osc.type = isFacing ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(
-      isFacing ? baseFreq * 1.16 : baseFreq * 0.88,
-      now + 0.14
-    );
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
-  }
-
-  /**
-   * Act 1: Sneaky footstep feedback (soft floor thud + subtle snowy crunch).
-   */
-  playFootstep(closeness = 0.5) {
-    this.vibrate(12);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    const c = Math.max(0, Math.min(1, closeness));
-
-    // Soft sneaker thud
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(145 + c * 40, now);
-    osc.frequency.exponentialRampToValueAtTime(58, now + 0.09);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.11);
-
-    // Subtle crisp snow/wood rustle
-    const dur = 0.075;
-    const bufLen = Math.floor(this.ctx.sampleRate * dur);
-    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    const oscA = this.ctx.createOscillator();
+    const oscB = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1800 + c * 600, now);
-    filter.Q.setValueAtTime(1.8, now);
-    const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.06, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
-    noise.start(now);
+    const gain = this.ctx.createGain();
 
-    // Tiny magical proximity sparkle as player gets closer
-    if (c > 0.45) {
-      const chime = this.ctx.createOscillator();
-      const cGain = this.ctx.createGain();
-      chime.type = 'sine';
-      chime.frequency.setValueAtTime(520 + c * 360, now + 0.03);
-      cGain.gain.setValueAtTime(0.001, now + 0.03);
-      cGain.gain.linearRampToValueAtTime(0.045, now + 0.045);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      chime.connect(cGain);
-      cGain.connect(this.ctx.destination);
-      chime.start(now + 0.03);
-      chime.stop(now + 0.16);
-    }
+    oscA.type = 'sine';
+    oscB.type = s > 0.75 ? 'sine' : 'triangle';
+    oscA.frequency.setValueAtTime(baseFreq, now);
+    oscB.frequency.setValueAtTime(baseFreq + detuneHz, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(550 + s * 2800, now);
+
+    const peakGain = 0.035 + s * 0.045;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.09);
+    oscB.stop(now + 0.09);
   }
 
   /**
-   * Act 1: Spirit spooked by shaking (> shakeLimit) -> backs away ~1.2 m.
+   * Act 1: Cheeky depth-of-field shift giggle when spirit grins & shifts focal plane!
    */
-  playSpiritSpooked() {
-    this.stopSuckVortex();
-    this.vibrate([35, 25, 45]);
+  playFocusShift() {
+    this.vibrate([16, 20, 16]);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // Startled descending squeak
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(860, now);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.26);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.29);
+    [660, 880, 540].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + i * 0.065;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, t + 0.055);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.095, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.08);
+    });
+  }
 
-    // Whoosh gust
-    const dur = 0.26;
+  /**
+   * Act 1: Mirrorless camera green AF-lock double-pip ("pip-pip!").
+   */
+  playCameraLock() {
+    this.vibrate(18);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    [1318.51, 1760].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + idx * 0.065;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.065);
+    });
+  }
+
+  /**
+   * Act 1: Mechanical camera shutter click + flash pop ("klack-klick!").
+   */
+  playCameraShutter() {
+    this.vibrate([25, 18, 35]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // Two-curtain mechanical shutter noise clicks
+    [0, 0.055].forEach((offset, idx) => {
+      const dur = 0.038;
+      const bufLen = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufLen, 2);
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buf;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 2200 : 1650, now + offset);
+      filter.Q.setValueAtTime(1.4, now + offset);
+
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.22, now + offset);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.ctx.destination);
+      noise.start(now + offset);
+    });
+
+    // Subtle mechanical body thud
+    const thud = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(240, now);
+    thud.frequency.exponentialRampToValueAtTime(75, now + 0.05);
+    thudGain.gain.setValueAtTime(0.14, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    thud.connect(thudGain);
+    thudGain.connect(this.ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.065);
+  }
+
+  /**
+   * Act 1 -> Act 2: Captured photo frame shrinks & swishes straight into Bilder on Jul-OS!
+   */
+  playPhotoSwishToOs() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // Silky curved whoosh
+    const dur = 0.42;
     const bufLen = Math.floor(this.ctx.sampleRate * dur);
     const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -205,182 +235,178 @@ export class SoundEngine {
     noise.buffer = buf;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(950, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + dur);
+    filter.frequency.setValueAtTime(600, now);
+    filter.frequency.exponentialRampToValueAtTime(2400, now + dur * 0.55);
+    filter.frequency.exponentialRampToValueAtTime(750, now + dur);
+    filter.Q.setValueAtTime(2.2, now);
+
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.11, now);
+    nGain.gain.setValueAtTime(0.13, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.ctx.destination);
     noise.start(now);
-  }
 
-  /**
-   * Act 1: Continuous suction vortex sound while holding "🌀 Sug in i mobilen".
-   */
-  setSuckVortexState(active, progress = 0, dt = 0.016) {
-    if (!active || !this._ready()) {
-      this.stopSuckVortex();
-      return;
-    }
-
-    const now = this.ctx.currentTime;
-    if (!this._vortexNodes) {
-      const masterGain = this.ctx.createGain();
-      masterGain.gain.setValueAtTime(0.001, now);
-      masterGain.gain.linearRampToValueAtTime(0.12, now + 0.08);
-      masterGain.connect(this.ctx.destination);
-
-      const swirlOsc = this.ctx.createOscillator();
-      swirlOsc.type = 'sawtooth';
-      swirlOsc.frequency.setValueAtTime(160, now);
-
-      const subOsc = this.ctx.createOscillator();
-      subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(95, now);
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(520, now);
-      filter.Q.setValueAtTime(3.0, now);
-
-      const lfo = this.ctx.createOscillator();
-      lfo.frequency.setValueAtTime(7, now);
-      const lfoGain = this.ctx.createGain();
-      lfoGain.gain.setValueAtTime(24, now);
-      lfo.connect(lfoGain);
-      lfoGain.connect(swirlOsc.frequency);
-
-      const bufSize = this.ctx.sampleRate;
-      const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      const noiseSrc = this.ctx.createBufferSource();
-      noiseSrc.buffer = noiseBuf;
-      noiseSrc.loop = true;
-
-      const noiseFilter = this.ctx.createBiquadFilter();
-      noiseFilter.type = 'bandpass';
-      noiseFilter.frequency.setValueAtTime(900, now);
-      noiseFilter.Q.setValueAtTime(1.6, now);
-
-      const noiseGain = this.ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.22, now);
-
-      swirlOsc.connect(filter);
-      filter.connect(masterGain);
-      subOsc.connect(masterGain);
-      noiseSrc.connect(noiseFilter);
-      noiseFilter.connect(noiseGain);
-      noiseGain.connect(masterGain);
-
-      swirlOsc.start(now);
-      subOsc.start(now);
-      noiseSrc.start(now);
-      lfo.start(now);
-
-      this._vortexNodes = {
-        masterGain,
-        swirlOsc,
-        subOsc,
-        filter,
-        noiseSrc,
-        noiseFilter,
-        noiseGain,
-        lfo,
-        lfoGain,
-      };
-      this._vortexActive = true;
-    }
-
-    const p = Math.max(0, Math.min(1, progress));
-    const { masterGain, swirlOsc, subOsc, filter, noiseFilter, noiseGain, lfo, lfoGain } =
-      this._vortexNodes;
-
-    masterGain.gain.setTargetAtTime(0.09 + p * 0.08, now, 0.04);
-    swirlOsc.frequency.setTargetAtTime(160 + p * 560, now, 0.04);
-    subOsc.frequency.setTargetAtTime(95 + p * 220, now, 0.04);
-    filter.frequency.setTargetAtTime(520 + p * 2200, now, 0.04);
-    noiseFilter.frequency.setTargetAtTime(800 + p * 2400, now, 0.04);
-    noiseGain.gain.setTargetAtTime(0.2 + p * 0.25, now, 0.04);
-    lfo.frequency.setTargetAtTime(7 + p * 18, now, 0.04);
-    lfoGain.gain.setTargetAtTime(22 + p * 35, now, 0.04);
-
-    this._vortexHapticTimer -= dt;
-    if (this._vortexHapticTimer <= 0) {
-      this.vibrate(10 + Math.round(p * 18));
-      this._vortexHapticTimer = Math.max(0.09, 0.24 - p * 0.14);
-    }
-  }
-
-  stopSuckVortex() {
-    if (!this._vortexNodes) {
-      this._vortexActive = false;
-      return;
-    }
-    try {
-      const now = this.ctx ? this.ctx.currentTime : 0;
-      const nodes = this._vortexNodes;
-      nodes.masterGain.gain.cancelScheduledValues(now);
-      nodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.025);
-      setTimeout(() => {
-        try {
-          nodes.swirlOsc.stop();
-          nodes.subOsc.stop();
-          nodes.noiseSrc.stop();
-          nodes.lfo.stop();
-          nodes.masterGain.disconnect();
-        } catch {
-          // Already stopped
-        }
-      }, 90);
-    } catch {
-      // Ignore
-    }
-    this._vortexNodes = null;
-    this._vortexActive = false;
-  }
-
-  /**
-   * Act 1 -> Act 2 climax: spirit sucked into the smartphone glass!
-   */
-  playSuckComplete() {
-    this.stopSuckVortex();
-    this.vibrate([30, 20, 60]);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-
-    // Vacuum cork-pop into screen
-    const pop = this.ctx.createOscillator();
-    const popGain = this.ctx.createGain();
-    pop.type = 'sine';
-    pop.frequency.setValueAtTime(280, now);
-    pop.frequency.exponentialRampToValueAtTime(1180, now + 0.09);
-    popGain.gain.setValueAtTime(0.16, now);
-    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    pop.connect(popGain);
-    popGain.connect(this.ctx.destination);
-    pop.start(now);
-    pop.stop(now + 0.13);
-
-    // Digital "Jul-OS boot" arpeggio
-    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+    // Digital Jul-OS landing chime
+    [587.33, 783.99, 1046.5, 1318.51].forEach((freq, i) => {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      const t = now + 0.08 + i * 0.05;
+      const t = now + 0.24 + i * 0.055;
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      gain.gain.linearRampToValueAtTime(0.1, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.26);
+      osc.stop(t + 0.24);
     });
+  }
+
+  /**
+   * Act 2 (Bilder): Frost wipe icy brush shimmer + crystal sparkle.
+   */
+  playFrostWipe(progress = 0.5) {
+    this.vibrate(8);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const p = Math.max(0, Math.min(1, progress));
+
+    // Crisp icy brush scrape
+    const dur = 0.085;
+    const bufLen = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2200 + p * 1200, now);
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.085, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.ctx.destination);
+    noise.start(now);
+
+    // Tiny ice crystal bell overtone
+    const bell = this.ctx.createOscillator();
+    const bGain = this.ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(1600 + p * 950, now);
+    bGain.gain.setValueAtTime(0.001, now);
+    bGain.gain.linearRampToValueAtTime(0.055, now + 0.01);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    bell.connect(bGain);
+    bGain.connect(this.ctx.destination);
+    bell.start(now);
+    bell.stop(now + 0.12);
+  }
+
+  /**
+   * Act 2 (Meddelanden): Urgent countdown warning pip as prank SMS nears 100%.
+   */
+  playChatWarningBeep(urgency = 0.5) {
+    this.vibrate(14);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const u = Math.max(0, Math.min(1, urgency));
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(740 + u * 320, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.065, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /**
+   * Act 2 (Meddelanden): Prank SMS stopped & blocked confirmation ("🛑 Avbryt / Blockera").
+   */
+  playChatBlocked() {
+    this.vibrate([20, 15, 30]);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // Stamp thud
+    const thud = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(220, now);
+    thud.frequency.exponentialRampToValueAtTime(90, now + 0.07);
+    thudGain.gain.setValueAtTime(0.14, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    thud.connect(thudGain);
+    thudGain.connect(this.ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.085);
+
+    // Positive block shield chime
+    [659.25, 987.77].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const t = now + 0.04 + i * 0.055;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  /**
+   * Act 2 (Inställningar): Coupled switch click + echoed relay click when a neighbor switch flips!
+   */
+  playCoupledToggleClick(isCoupled = true, greenCount = 2) {
+    this.vibrate(isCoupled ? [10, 22, 10] : 10);
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const harmonicBoost = Math.max(0, Math.min(4, greenCount)) * 65;
+
+    // Primary switch click
+    const osc1 = this.ctx.createOscillator();
+    const gain1 = this.ctx.createGain();
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(520 + harmonicBoost, now);
+    osc1.frequency.exponentialRampToValueAtTime(840 + harmonicBoost, now + 0.042);
+    gain1.gain.setValueAtTime(0.11, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+    osc1.connect(gain1);
+    gain1.connect(this.ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.056);
+
+    // Coupled neighbor relay click 48 ms later
+    if (isCoupled) {
+      const t2 = now + 0.048;
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(680 + harmonicBoost, t2);
+      osc2.frequency.exponentialRampToValueAtTime(490 + harmonicBoost, t2 + 0.045);
+      gain2.gain.setValueAtTime(0.09, t2);
+      gain2.gain.exponentialRampToValueAtTime(0.001, t2 + 0.055);
+      osc2.connect(gain2);
+      gain2.connect(this.ctx.destination);
+      osc2.start(t2);
+      osc2.stop(t2 + 0.06);
+    }
   }
 
   /**
@@ -407,29 +433,7 @@ export class SoundEngine {
   }
 
   /**
-   * Act 2 (Jul-OS): Toggle switch click in Inställningar.
-   */
-  playToggleClick(isOn = true) {
-    this.vibrate(10);
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    const fStart = isOn ? 520 : 760;
-    const fEnd = isOn ? 880 : 480;
-    osc.frequency.setValueAtTime(fStart, now);
-    osc.frequency.exponentialRampToValueAtTime(fEnd, now + 0.045);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
-  }
-
-  /**
-   * Act 2 (Jul-OS): Mischievous sabotage buzz in Inställningar.
+   * Act 2 (Jul-OS): Sabotage buzz / blocked frost bounce.
    */
   playSabotageAlert() {
     this.vibrate([18, 18, 25]);
@@ -588,12 +592,10 @@ export class SoundEngine {
    * Swish-final victory fanfare: swirling emerald chime + festive major resolution.
    */
   playSwishVictory() {
-    this.stopSuckVortex();
     this.vibrate([45, 30, 45, 30, 160]);
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // Green swirl sweep
     const sweep = this.ctx.createOscillator();
     const sweepGain = this.ctx.createGain();
     sweep.type = 'sine';
@@ -607,7 +609,6 @@ export class SoundEngine {
     sweep.start(now);
     sweep.stop(now + 0.4);
 
-    // Festive Swish fanfare notes
     const melody = [
       { freq: 523.25, time: 0.18, dur: 0.22 },
       { freq: 659.25, time: 0.29, dur: 0.22 },

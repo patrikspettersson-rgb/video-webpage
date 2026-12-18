@@ -20,40 +20,37 @@ Personliga, mobilanpassade digitala julkort som skickas som länkar via vanligt 
 2. **Året som gått:** 3–6 foton från året med korta personliga texter och lugn julmusik.
 3. **Julklappen & Tyst Pling (0:00):** Sista vyn visar ett glödande paket med knappen **"Öppna din julklapp"**.
    * **Affärslogik (viktigt):** Swish kräver att avsändaren signerar med BankID i stunden. Exakt när mottagaren trycker på knappen skickas därför en tyst bakgrundssignal (`ntfy`) till avsändarens mobil så att Swishen hinner skickas manuellt.
-   * **Tvisten:** Paketet skakar, locket flyger av och en glödande **Swish-ande** smiter iväg ut i rummet. En lätt stressad Nisse ber mottagaren om hjälp att fånga in den i mobilen igen.
-4. **Tidsfördrivsspelet (~2–3 min i två akter):**
-   * **Akt 1 (~45 sek):** Magisk AR-öppning där spelaren smyger fram mot anden i rummet med stegräknare (eller 2D-soffläge) och suger in anden i mobilen.
-   * **Akt 2 (~90–120 sek):** Huvudjakt inne i skärmen (**"Jul-OS"**) där spelaren jagar anden med glöggpilar mellan hemskärmen och fyra modulära appar tills den stängs in i Swish-fällan.
+   * **Tvisten:** Paketet skakar, locket flyger av och en glödande **Swish-ande** smiter iväg ut i rummet. En lätt stressad Nisse ber mottagaren om hjälp att fånga in den på bild i mobilen igen.
+4. **Tidsfördrivsspelet (~2–2,5 min i två akter):**
+   * **Akt 1 (~30 sek — "Spökkameran"):** Driftsäker AR/2D-fotofångst där spelaren riktar sökaren mot en suddig, glödande andesiluett i främre sektorn, drar fokusreglaget tills skärpan låser grönt (efter ett busigt skärpedjupsskifte) och trycker **"📸 Fånga"** så fotot krymper ihop och dyker rakt in i **Bilder**-appen på Jul-OS.
+   * **Akt 2 (~90–120 sek — "Jul-OS"):** Huvudjakt inne i skärmens mobil-i-mobilen där spelaren löser unika, kluriga mini-uppdrag och skjuter glöggpilar genom **Bilder**, **Meddelanden** och **Inställningar** tills anden låses in i **Swish-finalen**.
 5. **Finalen:** Anden låses in i en grön Swish-virvel med konfetti, lugna julmusiken återvänder och skärmen visar *"Fångad och på väg! Kolla din riktiga Swish-app. God Jul!"*. (Omladdning av sidan får inte skicka nya pling).
 
 ---
 
-## 3. Speldesign: "Fånga Swish-anden" (2-aktsdesign: AR-smyg & "Jul-OS")
-Spelet är uppdelat i två tydliga akter som ger känslan av att först smyga på anden i det fysiska rummet utan att trötta ut armen eller överhetta kameran, och därefter jaga den inne i mobilens eget "Jul-OS".
+## 3. Speldesign: "Fånga Swish-anden" (2-aktsdesign: Spökkameran & "Jul-OS")
+Spelet är uppdelat i två tydliga akter som kombinerar en magisk ~30-sekunders kamerafångst i vardagsrummet (som fungerar lika bra sittande i soffan som stående) med kluriga, taktila mini-uppdrag inne i mobilens eget "Jul-OS".
 
-### Akt 1 (~45 sek): AR-spårning med stegräknare & "Sug in i mobilen"
-* **Spelplan & Riktning:** 360°-vy (`yaw`: `0°–360°`, `pitch`: `-35°` till `+35°`) över 720p-kamerabild med 1€-filtrerat gyroskop (eller mörk vinterhimmel med svep-panorering i 2D-soffläge). Miniradar, kantpil och sikte lyser **grönt** när spelaren är vänd mot anden.
-* **Avståndsmätare & Fotsteg (`startDistance: 4.5 m` → fångstgräns `< 0.8 m`):**
-  * I **AR-läge** detekterar `DeviceMotionEvent` rytmiska vertikala accelerations-toppar runt `1,5–2,5 Hz` när spelaren tar 5–8 lugna steg framåt. Varje steg minskar avståndet med `stepSize` (`0.65 m`) och skalar upp anden visuellt i kamerabilden.
-  * I **2D-soffläge** (eller om rörelsesensor saknas/nekas) visas enhands-knappen **"👣 Smyg ett steg"** så hela akten kan spelas bekvämt i soffan.
-* **Smygfiness (`shakeLimit`):** Kraftiga skak eller hetsiga ryck över `shakeLimit` (`14 m/s²`) skrämmer anden så den backar `~1.2 m` med skärmskakning och skrämselljud.
-* **In-sugning i mobilen (`suckDuration: 2.0 s`):** När avståndet är `< 0.8 m` tänds **"🌀 Sug in i mobilen"**. Håll inne `~2 s` för virvelanimation, skärmskakning och stigande sugljud → kameraströmmen och rörelsesensorerna stängs av snyggt (så mobilen hålls sval) och spelet växlar direkt till **Akt 2**.
+### Akt 1 (~30 sek): Spökkameran — Fokusera & Knäpp kort
+* **Spelplan & Bekväm främre sektor (`sectorLimit: 70°`):** 720p-kamerabild med 1€-filtrerat gyroskop (eller mörk vinterhimmel med svep-panorering i 2D-soffläge). Anden svävar som en suddig, svagt glödande siluett inom en bekväm främre sektor (`±70°` yaw) så att man aldrig behöver snurra 180° i soffan.
+* **Enhands-fokusreglage (`focusTolerance: 8`):** Spelaren håller anden inom sökaren och drar fokusreglaget (`0–100`) i nederkant med tummen tills oskärpan (blur) försvinner och anden blir knivskarp (med renare kamerafokus-ton ju närmare skärpa man kommer).
+* **Busigt skärpedjupsskifte (`focusShiftCount: 1`):** När spelaren når nära skärpa första gången inne i sökaren flinar anden till och skiftar skärpedjup 1 gång så spelaren får finjustera reglaget snabbt.
+* **Fånga på bild (`📸 Fånga`):** När fokusringen låser grönt tänds stora kameraknappen **"📸 Fånga"**. Ett tryck utlöser kamerablixt + slutarljud → kameraströmmen stängs av snyggt → en vit fotoram slår igen runt anden, krymper ihop till en miniatyrbild och dyker rakt in i **Bilder**-ikonen på Jul-OS.
 
-### Akt 2 (~90–120 sek): "Jul-OS" — Jaga Swish-anden mellan apparna
-* **Helskärms "mobil-i-mobilen"-hemskärm:** Klocka, nätverksstatus, batteri, fejkade pop-up-notiser överst, röda notis-brickor, stökighetsmätare (`100 % → 0 %`) och 4 app-ikoner: **Bilder**, **Meddelanden**, **Inställningar** och **Swish**.
-* **Glöggpilar (`hitsToCapture: 7`, `dartSpeed: 4.0`):** Kort flygtid (`~0,25 s`), varm kryddpuff och tydlig träffkänsla. Totalt 7 träffar tömmer andens stökighetsmätare från `100 %` till `0 %`.
-* **Hemskärm-hubb:** Anden pilar mellan app-ikonerna och skickar retfulla pop-up-notiser. Efter 1 träff på hemskärmen dyker den in i nästa olåsta app (ikonen hoppar och får röd notis-bricka).
-* **4 utbytbara app-moduler under `ar-test/apps/`:**
-  1. **`photos.js` (Bilder):** Rutnät med illustrerade greybox-foton från året. Anden gömmer sig bakom foton som skakar och glöder; 2 glöggpilsträffar på rätt foto innan den byter bild rensar och låser appen, varpå anden flyr ut till hemskärmen.
-  2. **`messages.js` (Meddelanden):** Busig julchatt där anden spottar ur sig SMS och kikar fram bakom rörliga chattbubblor. 2 glöggpilsträffar rensar och låser chatten.
-  3. **`settings.js` (Inställningar):** Anden saboterar genom att slå på *Flygplansläge*, slå av *Wi-Fi* och vrida ner *Julstämning* (vilket tänder en sabotage-sköld). Spelaren slår tillbaka reglagen och sätter 2 glöggpilar på anden för att rensa och låsa appen.
-  4. **`swish.js` (Swish-final):** Låses upp när övriga appar är rensade och stökigheten nått `0 %`. Anden är inträngd utan flyktväg — spelaren öppnar Swish-appen och sätter sista låsningen/träffen → grön virvel + konfetti + fanfar → vinstskärm med statistik (total tid, steg i Akt 1, glöggpilsträffar, AR/2D-läge).
+### Akt 2 (~90–120 sek): "Jul-OS" — Unika kluriga mini-uppdrag per app
+* **Helskärms "mobil-i-mobilen"-hemskärm:** Klocka, nätverksstatus, batteri, fejkade pop-up-notiser överst, röda notis-brickor, stökighetsmätare (`100 % → 0 %`, totalt `hitsToCapture: 7`) och 4 app-ikoner: **Bilder**, **Meddelanden**, **Inställningar** och **Swish**.
+* **Flöde mellan apparna:** Direkt efter fotofångsten i Akt 1 landar anden rakt i **Bilder**-appen (ikonen hoppar med röd notis-bricka). Mellan apparna pilar anden kort över hemskärmen med retfulla push-notiser innan den dyker in i nästa olåsta app.
+* **4 modulära app-uppdrag under `ar-test/apps/`:**
+  1. **`photos.js` (Bilder — Hitta buset i årets foton):** Rutnät med 6 greybox-platshållare förberedda för riktiga mottagarfoton i Fas 2. Anden gömmer sig i ett foto som täcks av en **frostfläck** (måste svepas bort snabbt med fingret för att avslöja anden) eller får skämtsamt fotobus/skak. Sätt **2 glöggpilar** på rätt foto innan anden byter bild → appen rensad och låst.
+  2. **`messages.js` (Meddelanden — Stoppa skoj-SMS:et):** Julchatt där anden försöker skicka ett bus-SMS (*"Avboka min julswish — skicka pengarna till tomten!"*) med en synlig skicka-mätare som laddas upp (`msgTimerSec: 8 s` per försök). Spelaren måste **både** trycka **"🛑 Avbryt / Blockera"** på rätt bus-utkast innan det skickas **och** träffa anden med **2 glöggpilar** när den kikar fram bakom rörliga chattbubblor → appen rensad och låst.
+  3. **`settings.js` (Inställningar — Kopplat reglage-pussel):** Ett snabbt, klurigt reglage-pussel med 4 julreglage (**Flygplansläge AV**, **Wi-Fi PÅ**, **Swish-kanal PÅ**, **Julfrid PÅ**) där 3 av reglagen är kopplade till sitt grannreglage (inverterbar kopplingsmatris som löses på 3–5 klick). Samtidigt dyker anden upp för att sabotera → skjut **2 glöggpilar** på anden **och** få alla 4 reglage gröna → appen rensad och låst.
+  4. **`swish.js` (Swish-final):** Låses upp när de 3 apparna är rensade och stökigheten nått `0 %`. Anden har ingenstans kvar att fly → spelaren öppnar Swish-appen och sätter sista träffen/låsningen → grön Swish-virvel + konfetti + vinstfanfar → vinstskärm (*"Fångad och på väg! Kolla din riktiga Swish-app. God Jul!"*) med 5 statistikrutor (**Total tid**, **Foto-tid Akt 1**, **Glöggpilsträffar**, **Klarade app-uppdrag**, **AR/2D-läge**).
 
 ### Skalbarhet mot framtida Multiplayer ("AirDrop"-hopp mellan mobiler)
 Den modulära 2-aktsdesignen skalar klockrent till lokal WebSocket-multiplayer runt julbordet:
-* **"AirDrop"-hopp mellan deltagarnas mobiler:** När en spelare rensar en app i sitt Jul-OS kan den skrämda anden sväva ut över skärmkanten och "AirDrop-hoppa" rakt in i en annan deltagares mobil runt bordet (med inkommande pop-up-notis *"📲 Swish-anden hoppade precis in i din mobil!"* och hoppande app-ikon).
-* **Delat app-kaos & korseld:** En spelare kan återställa saboterade reglage i *Inställningar* på sin telefon för att släcka andens sköld medan bordsgrannen sätter glöggpilarna i sin app.
-* **Gemensam Swish-final:** När gruppens gemensamma stökighetsmätare når `0 %` samlas anden i mottagarens Swish-app där alla kan hjälpa till att låsa den gröna slutvirveln.
+* **"AirDrop"-hopp mellan deltagarnas mobiler:** När en spelare rensar en app i sitt Jul-OS kan den skrämda anden sväva ut över skärmkanten och "AirDrop-hoppa" rakt in i en annan deltagares mobil runt bordet.
+* **Delat app-kaos & korseld:** En spelare kan lösa de kopplade reglagen i *Inställningar* eller stoppa bus-SMS:et i *Meddelanden* medan bordsgrannen sätter glöggpilarna.
+* **Gemensam Swish-final:** När gruppens gemensamma stökighetsmätare når `0 %` samlas anden i mottagarens Swish-app där alla hjälper till att låsa den gröna slutvirveln.
 
 ---
 
@@ -64,51 +61,51 @@ Den modulära 2-aktsdesignen skalar klockrent till lokal WebSocket-multiplayer r
 * **Assets (Fas 2):** Illustrerade 2D-bilder i komprimerad **WebP** + lätt MP3 (128 kbps). **Använd INTE Git LFS.** Varje mottagare ligger i egen datamapp (`recipients/<slug>/config.json` + media).
 
 ### Obligatoriska mobilregler
-1. **Stående enhandsläge:** Aktiva primärkontroller i Akt 1 (`👣 Smyg ett steg` + `🌀 Sug in i mobilen`) samt Glöggpils-utskjutaren i Akt 2 ligger bekvämt inom tummens räckvidd.
+1. **Stående enhandsläge:** Fokusreglaget och knappen **"📸 Fånga"** i Akt 1 samt alla app-interaktioner och glöggpilar i Akt 2 ligger bekvämt inom tummens räckvidd.
 2. **Safe Areas:** `viewport-fit=cover` och CSS `env(safe-area-inset-top / bottom)`.
-3. **iOS-behörigheter:** Både `DeviceOrientationEvent.requestPermission()` och `DeviceMotionEvent.requestPermission()` anropas synkront direkt i klick-händelsen på AR-startknappen. `webkitCompassHeading` på iOS med fallback till `360 - alpha` på Android.
-4. **Kameraprestanda & Sval mobil:** `facingMode: { ideal: 'environment' }` i **720p** (`1280x720`), aldrig 4K. Vid övergången från Akt 1 till Akt 2 stoppas alla kameraspår (`track.stop()`) och rörelseläsare direkt så mobilen inte blir varm under huvudjakten.
-5. **Ljud & "Juice" utan externa filer i Fas 0–1:** Genererade ljudeffekter med **Web Audio API** + **skärmskakning** som taktil feedback (samt `navigator.vibrate` där det stöds).
-6. **Sömlös fallback:** Om kamera/gyro/rörelsesensor nekas eller saknas växlar appen tyst till 2D-soffläge respektive visar knappen **"👣 Smyg ett steg"**.
+3. **iOS-behörigheter:** `DeviceOrientationEvent.requestPermission()` anropas synkront direkt i klick-händelsen på AR-startknappen (`webkitCompassHeading` på iOS med fallback till `360 - alpha` på Android). Ingen stegräknare (`DeviceMotionEvent`) behövs.
+4. **Kameraprestanda & Sval mobil:** `facingMode: { ideal: 'environment' }` i **720p** (`1280x720`), aldrig 4K. Direkt när kortet knäpps i Akt 1 stoppas alla kameraspår (`track.stop()`) och gyrolyssnare så mobilen hålls sval genom hela Akt 2.
+5. **Ljud & "Juice" utan externa filer i Fas 0–1:** Genererade ljudeffekter med **Web Audio API** + kamerablixt och skärmskakning som taktil feedback (samt `navigator.vibrate` där det stöds).
+6. **Sömlös fallback:** Om kamera eller gyro nekas/saknas växlar Spökkameran tyst till 2D-soffläge med tumsvep-panorering.
 
 ---
 
 ## 5. Färdplan & Trim-feedbackloop
 * **Fas 0 (Go/No-Go):** Fristående greybox-prototyp i `ar-test/` på GitHub Pages.
-* **Fas 1 (Trim-loop — nu i Fas 1c):** Live-test i vardagsrummet med sliders i **⚙️ Trim-panelen** (`startDistance`, `stepSize`, `shakeLimit`, `suckDuration`, `hitsToCapture`, `dartSpeed` + snabbknapp `⏭ Hoppa till Akt 2` + `📋 Kopiera config`) → inlåsning av defaultvärden i `ar-test/game.js` och loggning här i `SPEC.md`.
+* **Fas 1 (Trim-loop — nu i Fas 1d):** Live-test i vardagsrummet med sliders i **⚙️ Trim-panelen** (`sectorLimit`, `focusTolerance`, `focusShiftCount`, `hitsToCapture`, `dartSpeed`, `msgTimerSec` + snabbknapp `⏭ Hoppa till Akt 2` + `📋 Kopiera config`) → inlåsning av defaultvärden i `ar-test/game.js` och loggning här i `SPEC.md`.
 * **Fas 2:** Narnia-portalen, bildgalleri, julmusik, multikort-stöd (`recipients/<slug>/config.json`) och illustrerade WebP-assets.
 * **Fas 3:** Minimal FastAPI-backend mot **Neon DB** + **ntfy**-notis på julklappsklicket + skydd mot dubbelpling.
 * **Fas 4 (Bonus / efter jul):** WebSocket-multiplayer med "AirDrop"-hopp mellan deltagarnas mobiler i Jul-OS.
 
 ---
 
-## 6. Modularkitektur för `ar-test/` (Fas 1c)
-* `ar-test/index.html` — Layout för Startskärm, Akt 1-HUD, Akt 2 ("Jul-OS"-skal med statusfält, notiser & hemskärm), Vinstskärm och utfällbar **⚙️ Trim-panel**.
-* `ar-test/audio.js` — `SoundEngine` (Web Audio API-syntes för smyg-puls, steg, skrämsel, in-sugningsvirvel, Jul-OS-notispling, glöggpil/träff, reglage-klick och Swish-vinstfanfar).
-* `ar-test/sensors.js` — `SensorController` (720p-kamera, 1€-filtrerat gyro, `DeviceMotionEvent`-stegräknare ~1,5–2,5 Hz + skakdetektor, nedstängning av kamera inför Akt 2, 2D-fallback).
-* `ar-test/game.js` — `SpiritGame` (ren 2-akts tillståndsmaskin och fysik, frikopplad från DOM/sensorer/rendering).
-* `ar-test/apps/photos.js` — `PhotosApp` (modulär Bilder-app med skakande/glödande årsfoton).
-* `ar-test/apps/messages.js` — `MessagesApp` (modulär Meddelanden-app med bus-SMS och rörliga chattbubblor).
-* `ar-test/apps/settings.js` — `SettingsApp` (modulär Inställningar-app med sabotage av Flygplansläge, Wi-Fi & Julstämning).
-* `ar-test/apps/swish.js` — `SwishApp` (modulär Swish-finalapp med sista låsningen, grön virvel & konfetti).
-* `ar-test/main.js` — 60 FPS Canvas-rendering (360° Akt 1 + 2D FX-lager i Akt 2), Jul-OS app-koordinator, HUD och Trim-panel.
+## 6. Modularkitektur för `ar-test/` (Fas 1d)
+* `ar-test/index.html` — Layout för Startskärm, Akt 1-HUD (Spökkameran med fokusreglage, kamerablixt & `📸 Fånga`), Akt 2 ("Jul-OS"-skal), Vinstskärm (5 statistikrutor) och utfällbar **⚙️ Trim-panel**.
+* `ar-test/audio.js` — `SoundEngine` (Web Audio API-syntes för kamerafokus-ton, skärpeskifte, kameralåsning + slutarklick, foto-swish in i Jul-OS, frostsvep, chatt-varningspip + blockering, kopplade reglage-klick, glöggpil/träff och Swish-vinstfanfar).
+* `ar-test/sensors.js` — `SensorController` (720p-kamera, 1€-filtrerat gyro, ren nedstängning av kamera vid fotofångst inför Akt 2, 2D-soffläge som fallback).
+* `ar-test/game.js` — `SpiritGame` (ren 2-akts tillståndsmaskin för Spökkameran & Jul-OS, frikopplad från DOM/sensorer/rendering).
+* `ar-test/apps/photos.js` — `PhotosApp` (Bilder — frostsvep med fingret + fotobus & 2 glöggpilar, förberedd för mottagarfoton i Fas 2).
+* `ar-test/apps/messages.js` — `MessagesApp` (Meddelanden — stoppa bus-SMS med `msgTimerSec`-mätare via `🛑 Avbryt / Blockera` + 2 glöggpilar bakom rörliga chattbubblor).
+* `ar-test/apps/settings.js` — `SettingsApp` (Inställningar — kopplat 4-reglagepussel med `Flygplansläge AV`, `Wi-Fi PÅ`, `Swish-kanal PÅ`, `Julfrid PÅ` + 2 glöggpilar).
+* `ar-test/apps/swish.js` — `SwishApp` (Swish-final — sista träffen/låsningen, grön virvel & konfetti).
+* `ar-test/main.js` — 60 FPS Canvas-rendering (Spökkamerans oskärpa/skärpa + sökare i Akt 1, krympande fotorams-flykt in i Bilder-ikonen, 2D FX-lager i Akt 2), Jul-OS app-koordinator, HUD och Trim-panel.
 
 ---
 
 ## Status & Beslutslogg
 
 ### Aktuell fas
-* **Fas 1c (Ny 2-aktsdesign i Greybox — Akt 1: AR-stegräknare + Sug in i mobilen, Akt 2: Jul-OS appjakt):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela 2-aktsloopen och pushad till GitHub Pages.
+* **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 
-### Default-parametrar (`ar-test/game.js` — v1.2)
+### Default-parametrar (`ar-test/game.js` — v1.3)
 ```json
 {
-  "startDistance": 4.5,
-  "stepSize": 0.65,
-  "shakeLimit": 14,
-  "suckDuration": 2,
+  "sectorLimit": 70,
+  "focusTolerance": 8,
+  "focusShiftCount": 1,
   "hitsToCapture": 7,
-  "dartSpeed": 4
+  "dartSpeed": 4,
+  "msgTimerSec": 8
 }
 ```
 
@@ -126,7 +123,8 @@ Den modulära 2-aktsdesignen skalar klockrent till lokal WebSocket-multiplayer r
 * **2026-12-18 — ORDER #002: Fas 1b (Mjukt gyro, Smygläge, Jakt & Balans-stråle):**
   * Införde 1€-filter + `~0,3°` dödzon i `sensors.js`, 4-stegsrytm (`STEALTH → HUNT → TOW_BALANCE → PORTAL`) och 3-zons spänningsmätare.
 * **2026-12-18 — ORDER #003: Fas 1c (Ny 2-aktsdesign — AR-steg + Jul-OS appjakt):**
-  * Kortade ner AR till en ~45-sekunders öppning (**Akt 1**) med `DeviceMotionEvent`-stegräknare (`1,5–2,5 Hz`), samtidig iOS-behörighetsfråga för `DeviceOrientationEvent` + `DeviceMotionEvent`, avståndsmätare (`startDistance: 4.5 m → < 0.8 m`, `stepSize: 0.65 m`), skakskrämsel (`shakeLimit: 14 m/s²` → anden backar `~1.2 m`), 2D/fallback-knapp **"👣 Smyg ett steg"** samt **"🌀 Sug in i mobilen"** (`suckDuration: 2.0 s`) som stänger kameraströmmen inför Akt 2.
-  * Tog bort gamla rimfroststrålen, 3-zons spänningsmätaren, värmehindren och portal-bogseringen.
-  * Byggde **Akt 2 ("Jul-OS")** som helskärms mobil-i-mobilen med klocka, batteri, pop-up-notiser, röda notis-brickor, glöggpilar (`hitsToCapture: 7` för `100 % → 0 %`) samt 4 utbytbara app-moduler under `ar-test/apps/`: `photos.js` (Bilder), `messages.js` (Meddelanden), `settings.js` (Inställningar med sabotage-reglage) och `swish.js` (Swish-final med grön virvel, konfetti och vinststatistik).
-  * Uppdaterade `audio.js`, Trim-panelen (6 live-sliders, accelerometer/steg-debug, `📋 Kopiera config` och `⏭ Hoppa till Akt 2`) samt dokumenterade multiplayer-konceptet med AirDrop-hopp mellan mobiler här i `SPEC.md`.
+  * Byggde 2-aktsdesign med AR-stegräknare i Akt 1 och helskärms "Jul-OS" med 4 modulära appar under `ar-test/apps/`.
+* **2026-12-18 — ORDER #004: Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):**
+  * Ersatte stegräknaren (`DeviceMotionEvent`) och gamla in-sugningen i Akt 1 med **Spökkameran** (~30 sek): behöll 720p-kamera + 1€-gyro + 2D-soffläge, placerade anden som en suddig glödande siluett i främre sektorn (`sectorLimit: ±70°`), lade till enhands-fokusreglage (`focusTolerance: 8`), busigt skärpedjupsskifte (`focusShiftCount: 1`) med flin samt grönt fokuslås + **"📸 Fånga"** (blixt + slutarklick + krympande fotoram som dyker rakt in i **Bilder**-ikonen samtidigt som kameraströmmen stängs av).
+  * Uppgraderade Akt 2 (**Jul-OS**) så anden landar rakt i **Bilder**, pilar över hemskärmen med retfulla notiser mellan apparna och bjuder på 4 unika mini-uppdrag: `photos.js` (frostfläck att svepa bort + fotobus + 2 glöggpilar), `messages.js` (stoppa bus-SMS *"Avboka min julswish — skicka pengarna till tomten!"* inom `msgTimerSec: 8 s` med `🛑 Avbryt / Blockera` + 2 glöggpilar), `settings.js` (kopplat 4-reglagepussel med `Flygplansläge AV`, `Wi-Fi PÅ`, `Swish-kanal PÅ`, `Julfrid PÅ` på 3–5 klick + 2 glöggpilar) samt `swish.js` (Swish-final med grön virvel, konfetti och 5 vinststatistik-kort).
+  * Uppdaterade `audio.js` med nya Web Audio-ljud samt Trim-panelen (⚙️) med live-sliders för `sectorLimit`, `focusTolerance`, `focusShiftCount`, `hitsToCapture`, `dartSpeed` och `msgTimerSec`.

@@ -1,8 +1,9 @@
 /**
  * ar-test/apps/swish.js — "Swish-final" (Jul-OS modular app #4).
+ *
  * Unlocks when Bilder, Meddelanden, and Inställningar are cleared and rowdiness === 0%.
- * Cornered Swish-ande wobbles inside the Swish trap ring; player lands the final
- * lock/hit -> green Swish vortex + confetti -> Victory screen!
+ * Cornered Swish-ande has nowhere left to flee; player opens Swish and lands the final
+ * hit/lock -> green Swish vortex + confetti -> Victory screen!
  */
 
 export class SwishApp {
@@ -33,8 +34,8 @@ export class SwishApp {
     wrap.className = 'julos-app-inner swish-app';
     wrap.innerHTML = `
       <div class="swish-header-card">
-        <div class="swish-brand-badge">💚 Swish-fällan · Redo</div>
-        <div class="swish-sub" id="swish-status-text">Stökighet 0 % — anden har ingenstans kvar att fly!</div>
+        <div class="swish-brand-badge">💚 Swish-final · Fällan upplåst</div>
+        <div class="swish-sub" id="swish-status-text">Alla 3 appar rensade &amp; stökighet 0 % — anden har ingenstans kvar att fly!</div>
       </div>
 
       <div class="swish-vortex-stage" id="swish-vortex-stage">
@@ -49,7 +50,7 @@ export class SwishApp {
       </div>
 
       <button type="button" class="swish-lock-cta" id="btn-swish-final-lock">
-        🌀 Sätt sista låsningen &amp; fånga!
+        💚 Sätt sista träffen &amp; lås Swish-fällan!
       </button>
     `;
 
@@ -79,10 +80,10 @@ export class SwishApp {
     if (this._ringBtn) this._ringBtn.classList.remove('capturing');
     if (this._lockBtn) {
       this._lockBtn.disabled = false;
-      this._lockBtn.textContent = '🌀 Sätt sista låsningen & fånga!';
+      this._lockBtn.textContent = '💚 Sätt sista träffen & lås Swish-fällan!';
     }
     if (this._statusEl) {
-      this._statusEl.textContent = 'Stökighet 0 % — anden har ingenstans kvar att fly!';
+      this._statusEl.textContent = 'Alla 3 appar rensade & stökighet 0 % — anden har ingenstans kvar att fly!';
     }
   }
 

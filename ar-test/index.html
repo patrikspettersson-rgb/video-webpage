@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#071124">
-  <meta name="description" content="Fånga Swish-anden i två akter: smyg fram med AR-stegräknare och jaga anden mellan apparna i Jul-OS.">
+  <meta name="description" content="Fånga Swish-anden på bild med Spökkameran i Akt 1 och lös kluriga mini-uppdrag genom apparna i Jul-OS i Akt 2.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23071124'/><circle cx='32' cy='36' r='16' fill='%2334d399'/><path d='M16 26 Q32 4 48 26 Z' fill='%23dc2626'/><circle cx='46' cy='14' r='4' fill='%23f8fafc'/></svg>">
-  <title>Swish-anden — Fas 1c (AR-smyg &amp; Jul-OS)</title>
+  <title>Swish-anden — Fas 1d (Spökkameran &amp; Jul-OS)</title>
   <style>
     :root {
       --bg-deep: #060d1f;
-      --glass: rgba(10, 22, 44, 0.76);
+      --glass: rgba(10, 22, 44, 0.78);
       --glass-strong: rgba(8, 17, 36, 0.94);
       --surface-elevated: rgba(16, 30, 56, 0.86);
       --border: rgba(148, 197, 255, 0.22);
@@ -59,7 +59,7 @@
       -webkit-touch-callout: none;
     }
 
-    /* Live AR camera feed (Act 1 only — stopped cleanly in Act 2) */
+    /* Live AR camera feed (Act 1 only — stopped cleanly when photo snaps into Act 2) */
     #camera-feed {
       position: absolute;
       inset: 0;
@@ -75,7 +75,7 @@
       display: block;
     }
 
-    /* Act 1 360° canvas */
+    /* Act 1 Ghost Camera canvas */
     #game-canvas {
       position: absolute;
       inset: 0;
@@ -86,7 +86,7 @@
       z-index: 2;
     }
 
-    /* Act 2 60 FPS overlay FX canvas (glöggpilar, home spirit, particles, Swish vortex) */
+    /* 60 FPS overlay FX canvas (photo-frame flight into Bilder, glöggpilar, home spirit, confetti) */
     #fx-canvas {
       position: absolute;
       inset: 0;
@@ -94,10 +94,26 @@
       height: 100%;
       display: block;
       pointer-events: none;
-      z-index: 20;
+      z-index: 24;
     }
 
-    /* ==================== ACT 1 HUD ==================== */
+    /* Crisp white camera shutter flash */
+    #camera-flash {
+      position: absolute;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 28;
+      transition: opacity 0.42s ease-out;
+    }
+
+    #camera-flash.flash-now {
+      opacity: 0.94;
+      transition: none;
+    }
+
+    /* ==================== ACT 1 HUD ("SPÖKKAMERAN") ==================== */
     #hud-act1 {
       position: absolute;
       inset: 0;
@@ -201,25 +217,25 @@
     }
 
     #status-banner.tone-warn {
-      background: rgba(127, 29, 29, 0.82);
+      background: rgba(127, 29, 29, 0.84);
       color: #fecdd3;
     }
 
     #status-banner.tone-good {
-      background: rgba(6, 78, 59, 0.84);
+      background: rgba(6, 78, 59, 0.88);
       color: #a7f3d0;
     }
 
     #status-banner.tone-gold {
-      background: rgba(113, 63, 18, 0.82);
+      background: rgba(113, 63, 18, 0.85);
       color: #fef08a;
     }
 
-    /* Act 1 Distance meter */
-    .distance-card {
+    /* Act 1 Sharpness / Focus Lock meter card */
+    .sharpness-card {
       align-self: center;
-      width: min(82vw, 330px);
-      background: rgba(8, 18, 38, 0.78);
+      width: min(84vw, 340px);
+      background: rgba(8, 18, 38, 0.8);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--border);
@@ -227,7 +243,7 @@
       padding: 8px 12px;
     }
 
-    .distance-head {
+    .sharpness-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -237,33 +253,37 @@
       color: #cbd5e1;
     }
 
-    #distance-val {
+    #sharpness-val {
       font-variant-numeric: tabular-nums;
       color: #38bdf8;
-      font-size: 13px;
+      font-size: 12.5px;
     }
 
-    #distance-val.in-range {
+    #sharpness-val.locked {
       color: #34d399;
     }
 
     .meter-track {
       width: 100%;
-      height: 9px;
+      height: 8px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.9);
       overflow: hidden;
     }
 
-    #distance-fill {
-      width: 0%;
+    #sharpness-fill {
+      width: 15%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #0284c7, #34d399);
-      transition: width 0.14s ease-out;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      transition: width 0.08s linear, background 0.15s ease;
     }
 
-    /* Act 1 lower-third thumb controls */
+    #sharpness-fill.locked {
+      background: linear-gradient(90deg, #10b981, #34d399);
+    }
+
+    /* Act 1 Bottom One-Handed Camera Focus Slider + Shutter Button */
     .hud-bottom {
       display: flex;
       flex-direction: column;
@@ -273,95 +293,142 @@
       margin-bottom: 2px;
     }
 
-    .act1-controls {
-      display: flex;
-      gap: 10px;
+    .ghostcam-controls {
       width: 100%;
-      max-width: 440px;
+      max-width: 430px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
       pointer-events: auto;
     }
 
-    .action-btn {
-      position: relative;
-      flex: 1;
+    .focus-slider-card {
+      background: rgba(8, 17, 36, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 197, 255, 0.28);
+      border-radius: 18px;
+      padding: 10px 14px 12px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .focus-slider-card.locked {
+      border-color: rgba(52, 211, 153, 0.8);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.28);
+    }
+
+    .focus-slider-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e2e8f0;
+      margin-bottom: 6px;
+    }
+
+    #focus-dial-val {
+      font-variant-numeric: tabular-nums;
+      color: #7dd3fc;
+      font-size: 12px;
+    }
+
+    #slider-camera-focus {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 30px;
+      background: transparent;
+      margin: 0;
+      cursor: pointer;
+      touch-action: pan-x;
+    }
+
+    #slider-camera-focus::-webkit-slider-runnable-track {
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(30, 58, 138, 0.85), rgba(56, 189, 248, 0.65), rgba(52, 211, 153, 0.75));
+      border: 1px solid rgba(148, 197, 255, 0.35);
+    }
+
+    #slider-camera-focus::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      margin-top: -10px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    #slider-camera-focus::-moz-range-track {
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(30, 58, 138, 0.85), rgba(56, 189, 248, 0.65), rgba(52, 211, 153, 0.75));
+      border: 1px solid rgba(148, 197, 255, 0.35);
+    }
+
+    #slider-camera-focus::-moz-range-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .focus-slider-card.locked #slider-camera-focus::-webkit-slider-thumb {
+      border-color: #10b981;
+      background: #ecfdf5;
+    }
+
+    .shutter-btn {
+      width: 100%;
+      min-height: 64px;
+      border-radius: 20px;
+      border: 1.5px solid rgba(148, 197, 255, 0.25);
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #94a3b8;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 3px;
-      min-height: 70px;
-      padding: 10px 12px;
-      border-radius: 18px;
-      border: 1px solid var(--border);
-      background: var(--glass);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      color: var(--text);
-      font-weight: 700;
-      font-size: 14px;
+      gap: 2px;
+      padding: 10px 16px;
+      font-size: 17px;
+      font-weight: 800;
       cursor: pointer;
       touch-action: manipulation;
-      overflow: hidden;
-      transition: transform 0.1s ease, background 0.18s ease, opacity 0.18s ease;
+      transition: transform 0.1s ease, background 0.18s ease, box-shadow 0.18s ease, color 0.18s ease;
     }
 
-    .action-btn small {
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--text-dim);
-      position: relative;
-      z-index: 2;
+    .shutter-btn small {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #64748b;
     }
 
-    .action-btn > span {
-      position: relative;
-      z-index: 2;
-    }
-
-    #btn-step {
-      background: linear-gradient(180deg, rgba(16, 48, 78, 0.88), rgba(10, 26, 48, 0.94));
-    }
-
-    #btn-step:active {
-      transform: scale(0.95);
-    }
-
-    #btn-suck {
-      background: rgba(15, 23, 42, 0.74);
-      color: #94a3b8;
-      touch-action: none;
-    }
-
-    #btn-suck.ready {
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.88), rgba(6, 95, 70, 0.95));
+    .shutter-btn.ready {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: #6ee7b7;
       color: #ffffff;
-      box-shadow: 0 10px 28px rgba(16, 185, 129, 0.38);
-      animation: suckPulse 1.15s infinite ease-in-out;
+      box-shadow: 0 10px 30px rgba(16, 185, 129, 0.45);
+      animation: shutterPulse 1.05s infinite ease-in-out;
     }
 
-    #btn-suck.ready small {
+    .shutter-btn.ready small {
       color: #d1fae5;
     }
 
-    #btn-suck.sucking {
-      transform: scale(0.97);
-      background: linear-gradient(180deg, rgba(5, 150, 105, 0.96), rgba(6, 78, 59, 0.98));
-      color: #ffffff;
-      animation: none;
+    .shutter-btn:active {
+      transform: scale(0.96);
     }
 
-    #suck-progress-fill {
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 0%;
-      background: rgba(56, 189, 248, 0.35);
-      z-index: 1;
-      pointer-events: none;
-    }
-
-    @keyframes suckPulse {
+    @keyframes shutterPulse {
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.02); }
     }
@@ -381,12 +448,6 @@
       padding-bottom: calc(10px + var(--safe-bottom));
       padding-left: calc(10px + var(--safe-left));
       padding-right: calc(10px + var(--safe-right));
-    }
-
-    .julos- frame-inner {
-      width: 100%;
-      max-width: 440px;
-      margin: 0 auto;
     }
 
     /* Smartphone status bar */
@@ -738,7 +799,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 14px;
+      padding: 9px 14px;
       background: rgba(15, 28, 52, 0.95);
       border-bottom: 1px solid rgba(148, 197, 255, 0.16);
     }
@@ -770,8 +831,8 @@
       flex: 1;
       display: flex;
       flex-direction: column;
-      padding: 10px 12px;
-      gap: 10px;
+      padding: 9px 12px;
+      gap: 8px;
       overflow: hidden;
     }
 
@@ -798,9 +859,9 @@
       background: rgba(251, 146, 60, 0.18);
       border: 1px solid rgba(251, 146, 60, 0.5);
       color: #fed7aa;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 800;
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -808,7 +869,7 @@
 
     .app-cleared-stamp {
       position: absolute;
-      inset: auto 16px 16px 16px;
+      inset: auto 14px 14px 14px;
       background: rgba(6, 78, 59, 0.96);
       border: 1px solid rgba(52, 211, 153, 0.7);
       color: #ecfdf5;
@@ -818,17 +879,18 @@
       padding: 12px;
       border-radius: 14px;
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
-      z-index: 5;
+      z-index: 6;
     }
 
-    /* Photos App Styles */
+    /* ==================== PHOTOS APP (FROST WIPE + MISCHIEF) ==================== */
     .photos-grid {
       flex: 1;
       display: grid;
       grid-template-columns: 1fr 1fr;
       grid-template-rows: repeat(3, 1fr);
-      gap: 9px;
+      gap: 8px;
       min-height: 0;
+      touch-action: none;
     }
 
     .photo-tile {
@@ -843,6 +905,7 @@
       align-items: center;
       cursor: pointer;
       overflow: hidden;
+      touch-action: none;
       transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
 
@@ -865,10 +928,13 @@
       justify-content: center;
     }
 
-    .photo-art svg {
+    .photo-art svg,
+    .photo-real-img {
       width: 100%;
       height: auto;
-      max-height: 54px;
+      max-height: 52px;
+      object-fit: cover;
+      border-radius: 6px;
     }
 
     .photo-caption {
@@ -888,10 +954,60 @@
       pointer-events: none;
     }
 
+    .photo-prank-doodle {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      opacity: 0;
+      pointer-events: none;
+      transform: rotate(-12deg);
+      transition: opacity 0.15s ease;
+    }
+
+    .photo-frost-overlay {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 30% 30%, rgba(224, 242, 254, 0.92), rgba(125, 211, 252, 0.78) 58%, rgba(56, 189, 248, 0.68));
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: #082f49;
+      z-index: 3;
+      pointer-events: none;
+      border-radius: 12px;
+    }
+
+    .frost-icon {
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .frost-label {
+      font-size: 10.5px;
+      font-weight: 800;
+      background: rgba(255, 255, 255, 0.72);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .photo-tile.frosted-target {
+      border-color: #7dd3fc;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.65);
+      animation: frostPulse 0.9s infinite ease-in-out;
+    }
+
     .photo-tile.haunted {
       border-color: #fbbf24;
-      box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
-      animation: photoShake 0.36s infinite ease-in-out;
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.68);
+      animation: photoShake 0.34s infinite ease-in-out;
     }
 
     .photo-tile.haunted .photo-spirit-peek {
@@ -899,23 +1015,33 @@
       transform: translateY(0) scale(1);
     }
 
+    .photo-tile.prank-mode .photo-prank-doodle {
+      opacity: 0.95;
+    }
+
     .photo-tile.hit-flash {
       background: #10b981 !important;
     }
 
-    @keyframes photoShake {
-      0%, 100% { transform: rotate(0deg) scale(1.01); }
-      25% { transform: rotate(-2.2deg) scale(1.03); }
-      75% { transform: rotate(2.2deg) scale(1.03); }
+    @keyframes frostPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.025); }
     }
 
-    /* Messages App Styles */
+    @keyframes photoShake {
+      0%, 100% { transform: rotate(0deg) scale(1.01); }
+      25% { transform: rotate(-2.4deg) scale(1.03); }
+      75% { transform: rotate(2.4deg) scale(1.03); }
+    }
+
+    /* ==================== MESSAGES APP (STOP PRANK SMS) ==================== */
     .chat-arena {
       position: relative;
       flex: 1;
+      min-height: 120px;
       background: rgba(12, 22, 42, 0.72);
-      border-radius: 16px;
-      padding: 20px 14px 12px;
+      border-radius: 15px;
+      padding: 14px 12px 10px;
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -926,24 +1052,24 @@
     .chat-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 9px;
       position: relative;
       z-index: 2;
     }
 
     .chat-bubble {
-      max-width: 84%;
-      padding: 9px 12px;
-      border-radius: 16px;
-      font-size: 12.5px;
-      line-height: 1.35;
+      max-width: 85%;
+      padding: 7px 11px;
+      border-radius: 14px;
+      font-size: 12px;
+      line-height: 1.3;
       font-weight: 600;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
     }
 
     .chat-bubble.from-ally {
       align-self: flex-start;
-      background: rgba(30, 58, 138, 0.8);
+      background: rgba(30, 58, 138, 0.82);
       color: #dbeafe;
     }
 
@@ -963,10 +1089,10 @@
       left: 50%;
       top: 40%;
       transform: translate(-50%, -50%);
-      width: 58px;
-      height: 58px;
+      width: 54px;
+      height: 54px;
       border-radius: 50%;
-      border: 2px solid rgba(251, 191, 36, 0.85);
+      border: 2px solid rgba(251, 191, 36, 0.88);
       background: radial-gradient(circle, rgba(251, 113, 133, 0.92), rgba(159, 18, 57, 0.9));
       box-shadow: 0 0 22px rgba(251, 113, 133, 0.65);
       display: flex;
@@ -979,13 +1105,13 @@
     }
 
     .chat-spirit-hat {
-      font-size: 16px;
+      font-size: 15px;
       line-height: 1;
-      margin-top: -6px;
+      margin-top: -5px;
     }
 
     .chat-spirit-face {
-      font-size: 22px;
+      font-size: 21px;
       line-height: 1;
     }
 
@@ -995,79 +1121,230 @@
       transform: translate(-50%, -50%) scale(1.18);
     }
 
-    .chat-input-mock {
+    .sms-drafts-tray {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sms-safe-draft {
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: rgba(15, 23, 42, 0.85);
-      border-radius: 999px;
-      padding: 7px 12px;
-      font-size: 11.5px;
-      color: #94a3b8;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      border-radius: 11px;
+      padding: 5px 10px;
+      font-size: 11px;
+      color: #cbd5e1;
+      cursor: pointer;
+      text-align: left;
     }
 
-    /* Settings App Styles */
+    .safe-draft-tag {
+      color: #6ee7b7;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .sms-prank-card {
+      background: rgba(127, 29, 29, 0.62);
+      border: 1.5px solid rgba(251, 113, 133, 0.75);
+      border-radius: 14px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sms-prank-card.urgent {
+      animation: urgentShake 0.4s infinite ease-in-out;
+      border-color: #fde047;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
+    }
+
+    .sms-prank-card.blocked {
+      background: rgba(6, 78, 59, 0.58);
+      border-color: rgba(52, 211, 153, 0.75);
+      animation: none;
+    }
+
+    @keyframes urgentShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-2px); }
+      75% { transform: translateX(2px); }
+    }
+
+    .sms-prank-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .sms-prank-badge {
+      color: #fecdd3;
+    }
+
+    .sms-prank-card.blocked .sms-prank-badge {
+      color: #a7f3d0;
+    }
+
+    .sms-prank-timer {
+      font-variant-numeric: tabular-nums;
+      color: #fde047;
+    }
+
+    .sms-prank-card.blocked .sms-prank-timer {
+      color: #6ee7b7;
+    }
+
+    .sms-prank-quote {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff1f2;
+      line-height: 1.25;
+    }
+
+    .sms-meter-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      overflow: hidden;
+    }
+
+    .sms-meter-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #fbbf24, #ef4444);
+    }
+
+    .sms-prank-card.blocked .sms-meter-fill {
+      background: #10b981;
+    }
+
+    .sms-block-btn {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-weight: 800;
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(220, 38, 38, 0.4);
+    }
+
+    .sms-block-btn:disabled {
+      background: rgba(16, 185, 129, 0.32);
+      color: #d1fae5;
+      box-shadow: none;
+      cursor: default;
+    }
+
+    /* ==================== SETTINGS APP (4-SWITCH COUPLED PUZZLE) ==================== */
     .settings-list {
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
 
     .setting-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       background: rgba(17, 30, 56, 0.85);
-      border: 1px solid rgba(148, 197, 255, 0.16);
-      border-radius: 14px;
-      padding: 8px 11px;
+      border: 1.5px solid rgba(148, 197, 255, 0.16);
+      border-radius: 13px;
+      padding: 7px 10px;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .setting-row.row-green {
+      background: rgba(6, 78, 59, 0.45);
+      border-color: rgba(52, 211, 153, 0.65);
     }
 
     .setting-row.sabotaged {
-      background: rgba(127, 29, 29, 0.52);
-      border-color: rgba(251, 113, 133, 0.65);
+      background: rgba(127, 29, 29, 0.48);
+      border-color: rgba(251, 113, 133, 0.62);
     }
 
-    .setting-row-slider {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
+    .setting-row.coupled-flash {
+      animation: coupledPulse 0.48s ease-out;
     }
 
-    .setting-slider-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    @keyframes coupledPulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
+      35% { transform: scale(1.025); box-shadow: 0 0 20px rgba(56, 189, 248, 0.75); }
+      100% { transform: scale(1); box-shadow: 0 0 0 rgba(56, 189, 248, 0); }
     }
 
     .setting-info {
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 8px;
+      min-width: 0;
     }
 
     .setting-ico {
-      font-size: 19px;
+      font-size: 17px;
+      flex-shrink: 0;
     }
 
     .setting-name {
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 700;
       color: #f8fafc;
     }
 
+    .setting-goal {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #93c5fd;
+    }
+
     .setting-status {
-      font-size: 11px;
+      font-size: 10.5px;
       color: #cbd5e1;
+    }
+
+    .setting-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .setting-state-pill {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(127, 29, 29, 0.8);
+      color: #fecdd3;
+      white-space: nowrap;
+    }
+
+    .setting-state-pill.pill-good {
+      background: rgba(6, 95, 70, 0.9);
+      color: #a7f3d0;
     }
 
     .ios-switch {
       position: relative;
-      width: 50px;
-      height: 28px;
+      width: 46px;
+      height: 26px;
       border-radius: 999px;
       border: none;
-      background: #334155;
+      background: #475569;
       cursor: pointer;
       padding: 2px;
       transition: background 0.18s ease;
@@ -1076,67 +1353,42 @@
 
     .ios-knob {
       display: block;
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
       background: #ffffff;
       transition: transform 0.18s ease;
     }
 
-    .ios-switch.on-good {
+    .ios-switch.pos-on .ios-knob {
+      transform: translateX(20px);
+    }
+
+    .ios-switch.state-good {
       background: #10b981;
     }
 
-    .ios-switch.on-warn {
-      background: #f97316;
-    }
-
-    .ios-switch.on-good .ios-knob,
-    .ios-switch.on-warn .ios-knob {
-      transform: translateX(22px);
-    }
-
-    .mood-max-btn {
-      background: rgba(16, 185, 129, 0.22);
-      border: 1px solid rgba(52, 211, 153, 0.55);
-      color: #a7f3d0;
-      border-radius: 999px;
-      padding: 4px 10px;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .mood-max-btn.urgent {
-      background: #10b981;
-      color: #031525;
-    }
-
-    #slider-julstamning {
-      width: 100%;
-      accent-color: #34d399;
-      height: 20px;
-      margin: 0;
-      cursor: pointer;
+    .ios-switch.state-bad {
+      background: #ef4444;
     }
 
     .settings-arena {
       position: relative;
       flex: 1;
-      min-height: 108px;
+      min-height: 92px;
       background: rgba(10, 20, 40, 0.78);
-      border-radius: 16px;
+      border-radius: 14px;
       overflow: hidden;
       cursor: crosshair;
     }
 
     .settings-shield-note {
       position: absolute;
-      top: 7px;
+      top: 6px;
       left: 10px;
       right: 10px;
       text-align: center;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
       color: #fde68a;
       pointer-events: none;
@@ -1146,30 +1398,12 @@
       color: #6ee7b7;
     }
 
-    .settings-spirit-shield {
-      position: absolute;
-      inset: -7px;
-      border-radius: 50%;
-      border: 2.5px dashed #38bdf8;
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .settings-spirit-target.shielded .settings-spirit-shield {
-      opacity: 1;
-      animation: spinRing 2.2s linear infinite;
-    }
-
-    .settings-spirit-target.shield-bounce {
-      transform: translate(-50%, -50%) scale(1.14);
-    }
-
     @keyframes spinRing {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
 
-    /* Swish Final App Styles */
+    /* ==================== SWISH FINAL APP ==================== */
     .swish-app {
       justify-content: space-between;
       align-items: center;
@@ -1335,13 +1569,13 @@
 
     .card h2.victory-heading {
       margin: 0 0 8px;
-      font-size: 22px;
+      font-size: 21px;
       line-height: 1.25;
       color: #f8fafc;
     }
 
     .card p.lead {
-      margin: 0 0 15px;
+      margin: 0 0 14px;
       font-size: 14px;
       line-height: 1.45;
       color: #cbd5e1;
@@ -1425,20 +1659,24 @@
 
     .stats-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin: 16px 0 20px;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 9px;
+      margin: 14px 0 18px;
     }
 
     .stat-box {
       background: rgba(15, 23, 42, 0.68);
       border: 1px solid rgba(148, 163, 184, 0.2);
       border-radius: 14px;
-      padding: 11px 10px;
+      padding: 10px 9px;
+    }
+
+    .stat-box.stat-wide {
+      grid-column: 1 / -1;
     }
 
     .stat-val {
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 800;
       color: #34d399;
       font-variant-numeric: tabular-nums;
@@ -1450,14 +1688,14 @@
       margin-top: 2px;
     }
 
-    /* ==================== TRIM PANEL DRAWER ==================== */
+    /* ==================== TRIM PANEL DRAWER (⚙️) ==================== */
     #trim-panel {
       position: absolute;
       right: calc(10px + var(--safe-right));
       left: calc(10px + var(--safe-left));
       bottom: calc(10px + var(--safe-bottom));
       max-width: 430px;
-      max-height: 80dvh;
+      max-height: 82dvh;
       margin: 0 auto;
       z-index: 45;
       background: rgba(7, 15, 32, 0.96);
@@ -1622,13 +1860,13 @@
     <video id="camera-feed" autoplay playsinline muted></video>
     <canvas id="game-canvas"></canvas>
 
-    <!-- ==================== ACT 1 HUD (AR / 2D STEALTH WALK) ==================== -->
+    <!-- ==================== ACT 1 HUD (SPÖKKAMERAN) ==================== -->
     <div id="hud-act1" class="hidden">
       <div class="hud-top">
         <div class="hud-bar">
           <div class="hud-group">
             <div class="pill pill-timer" id="hud-timer">00:00</div>
-            <div class="pill pill-act" id="hud-act-pill">Akt 1 · Smyg</div>
+            <div class="pill pill-act" id="hud-act-pill">Akt 1 · Spökkamera</div>
           </div>
           <div class="hud-group">
             <button type="button" class="pill pill-btn" id="btn-recenter" title="Nollställ kompassriktning">🧭 0°</button>
@@ -1638,29 +1876,32 @@
           </div>
         </div>
 
-        <div id="status-banner">Vänd dig mot gröna riktningen och smyg lugnt framåt!</div>
+        <div id="status-banner">Rikta sökaren mot anden och dra fokusreglaget tills ringen låser grönt!</div>
 
-        <div class="distance-card">
-          <div class="distance-head">
-            <span id="distance-steps-lbl">👣 Steg: 0</span>
-            <span id="distance-val">4.5 m kvar</span>
+        <div class="sharpness-card">
+          <div class="sharpness-head">
+            <span id="sharpness-status-lbl">🔍 Sökare &amp; Skärpa</span>
+            <span id="sharpness-val">Suddig (0%)</span>
           </div>
           <div class="meter-track">
-            <div id="distance-fill"></div>
+            <div id="sharpness-fill"></div>
           </div>
         </div>
       </div>
 
       <div class="hud-bottom">
-        <div class="act1-controls">
-          <button type="button" class="action-btn" id="btn-step">
-            <span>👣 Smyg ett steg</span>
-            <small id="btn-step-sub">Gå närmare i grön riktning</small>
-          </button>
-          <button type="button" class="action-btn" id="btn-suck">
-            <div id="suck-progress-fill"></div>
-            <span id="btn-suck-label">🌀 Sug in i mobilen</span>
-            <small id="btn-suck-sub">Kom under 0.8 m först</small>
+        <div class="ghostcam-controls">
+          <div class="focus-slider-card" id="focus-slider-card">
+            <div class="focus-slider-top">
+              <label for="slider-camera-focus">🎚️ Fokusreglage (dra till knivskarp)</label>
+              <span id="focus-dial-val">16 / 100</span>
+            </div>
+            <input id="slider-camera-focus" type="range" min="0" max="100" step="1" value="16" aria-label="Kamerafokus">
+          </div>
+
+          <button type="button" class="shutter-btn" id="btn-snap-photo">
+            <span id="btn-snap-label">📸 Fånga</span>
+            <small id="btn-snap-sub">Lås fokusringen grönt först</small>
           </button>
         </div>
       </div>
@@ -1710,7 +1951,7 @@
           <div class="home-widget">
             <div class="home-date">24 DECEMBER · JULKLAPPSJAKT</div>
             <div class="home-headline">Fånga anden i Jul-OS</div>
-            <div class="home-prompt" id="julos-home-prompt">🍷 Skjut 1 glöggpil på anden på hemskärmen!</div>
+            <div class="home-prompt" id="julos-home-prompt">🔴 Öppna Bilder — spökfotot landade där!</div>
           </div>
 
           <div class="home-app-grid">
@@ -1752,7 +1993,7 @@
           </div>
 
           <div class="note-small" style="text-align:center; margin:0;">
-            Rensa Bilder, Meddelanden &amp; Inställningar för att låsa upp Swish-fällan!
+            Klara uppdragen i Bilder, Meddelanden &amp; Inställningar för att låsa upp Swish-finalen!
           </div>
         </div>
 
@@ -1760,7 +2001,7 @@
         <div id="julos-app-window" class="hidden">
           <div class="app-window-bar">
             <div class="app-window-title" id="active-app-title">🖼️ Bilder</div>
-            <div class="app-window-tag" id="active-app-tag">Rensa med 2 glöggpilar</div>
+            <div class="app-window-tag" id="active-app-tag">Mini-uppdrag</div>
           </div>
           <div id="julos-app-mount"></div>
         </div>
@@ -1771,33 +2012,34 @@
           <span class="dock-orb"></span>
           <span id="julos-dock-title">🍷 Glöggpilar redo</span>
         </div>
-        <div class="dock-sub" id="julos-dock-sub">Tryck på anden för att skjuta!</div>
+        <div class="dock-sub" id="julos-dock-sub">Tryck på målet för att skjuta!</div>
       </footer>
     </section>
 
     <canvas id="fx-canvas"></canvas>
+    <div id="camera-flash"></div>
 
     <!-- ==================== START SCREEN ==================== -->
     <section id="start-screen" class="overlay">
       <div class="card">
-        <div class="phase-tag">Fas 1c · 2-aktsdesign</div>
-        <h1>🎅 Fånga Swish-anden</h1>
+        <div class="phase-tag">Fas 1d · Spökkameran &amp; Jul-OS</div>
+        <h1>📸 Fånga Swish-anden</h1>
         <p class="lead">
-          Smyg fram i rummet och sug in den förrymda julklappsanden i mobilen — jaga den sedan mellan apparna i Jul-OS!
+          Fokusera och knäpp kort på julklappsanden med Spökkameran — jaga den sedan genom kluriga mini-uppdrag i Jul-OS!
         </p>
 
         <ul class="rules-list">
-          <li><span class="ico">👣</span><span><strong>Akt 1 (AR-smyg):</strong> Vänd dig mot gröna signalen och ta 5–8 lugna steg framåt (&lt; 0.8 m). Skaka inte mobilen — då skräms anden bakåt!</span></li>
-          <li><span class="ico">🌀</span><span><strong>Sug in i mobilen:</strong> Håll inne <em>Sug in i mobilen</em> (~2 s) när du är nära för att dra in anden genom skärmen.</span></li>
-          <li><span class="ico">📱</span><span><strong>Akt 2 (Jul-OS):</strong> Skjut glöggpilar genom Bilder, Meddelanden &amp; Inställningar ner till 0 % stökighet och lås Swish-fällan!</span></li>
+          <li><span class="ico">📸</span><span><strong>Akt 1 (Spökkameran ~30 s):</strong> Håll den suddiga anden i sökaren, dra fokusreglaget tills skärpan låser grönt och tryck <em>📸 Fånga</em>!</span></li>
+          <li><span class="ico">❄️</span><span><strong>Bilder &amp; Meddelanden:</strong> Svep bort frostfläckar från årets foton och stoppa andens fräcka bus-SMS i tid!</span></li>
+          <li><span class="ico">⚙️</span><span><strong>Inställningar &amp; Swish-final:</strong> Knäck de 4 kopplade julreglagen och lås in anden i den gröna Swish-virveln!</span></li>
         </ul>
 
         <div class="btn-stack">
-          <button type="button" class="cta-btn cta-primary" id="btn-start-ar">📷 Starta i AR (Kamera + Stegräknare)</button>
-          <button type="button" class="cta-btn cta-secondary" id="btn-start-2d">🛋️ Starta 2D-soffläge (Utan att resa dig)</button>
+          <button type="button" class="cta-btn cta-primary" id="btn-start-ar">📷 Starta i AR (Kamera + Gyro)</button>
+          <button type="button" class="cta-btn cta-secondary" id="btn-start-2d">🛋️ Starta 2D-soffläge (Utan kamera)</button>
         </div>
         <p class="note-small">
-          Soffläget har knappen <strong>👣 Smyg ett steg</strong> så hela spelet kan spelas med en tumme.
+          Fungerar lika bra sittande i soffan som stående (främre sektor ±70°).
         </p>
       </div>
     </section>
@@ -1817,14 +2059,18 @@
             <div class="stat-lbl">Total tid</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val" id="stat-steps">0</div>
-            <div class="stat-lbl">Steg i Akt 1</div>
+            <div class="stat-val" id="stat-photo-time">00:00</div>
+            <div class="stat-lbl">Foto-tid Akt 1</div>
           </div>
           <div class="stat-box">
             <div class="stat-val" id="stat-hits">0</div>
             <div class="stat-lbl">Glöggpilsträffar</div>
           </div>
           <div class="stat-box">
+            <div class="stat-val" id="stat-quests">4 / 4</div>
+            <div class="stat-lbl">Klarade app-uppdrag</div>
+          </div>
+          <div class="stat-box stat-wide">
             <div class="stat-val" id="stat-mode">2D</div>
             <div class="stat-lbl">AR/2D-läge</div>
           </div>
@@ -1844,46 +2090,38 @@
         <button type="button" class="icon-close" id="btn-close-trim">Stäng ✕</button>
       </div>
       <div class="trim-body">
-        <button type="button" class="trim-btn" id="btn-skip-act2">⏭ Hoppa till Akt 2 (Jul-OS)</button>
+        <button type="button" class="trim-btn" id="btn-skip-act2">⏭ Hoppa till Akt 2</button>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-startDistance">Startavstånd Akt 1 (<code>startDistance</code>)</label>
-            <span class="slider-val" id="val-startDistance">4.5 m</span>
+            <label for="slider-sectorLimit">Främre sektor Akt 1 (<code>sectorLimit</code>)</label>
+            <span class="slider-val" id="val-sectorLimit">±70°</span>
           </div>
-          <input id="slider-startDistance" type="range" min="1.5" max="9" step="0.5" value="4.5">
+          <input id="slider-sectorLimit" type="range" min="35" max="120" step="5" value="70">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-stepSize">Steglängd (<code>stepSize</code>)</label>
-            <span class="slider-val" id="val-stepSize">0.65 m</span>
+            <label for="slider-focusTolerance">Fokustolerans (<code>focusTolerance</code>)</label>
+            <span class="slider-val" id="val-focusTolerance">±8</span>
           </div>
-          <input id="slider-stepSize" type="range" min="0.25" max="1.5" step="0.05" value="0.65">
+          <input id="slider-focusTolerance" type="range" min="3" max="20" step="1" value="8">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-shakeLimit">Skakgräns skrämsel (<code>shakeLimit</code>)</label>
-            <span class="slider-val" id="val-shakeLimit">14 m/s²</span>
+            <label for="slider-focusShiftCount">Skärpedjupsskiften (<code>focusShiftCount</code>)</label>
+            <span class="slider-val" id="val-focusShiftCount">1</span>
           </div>
-          <input id="slider-shakeLimit" type="range" min="6" max="30" step="1" value="14">
+          <input id="slider-focusShiftCount" type="range" min="0" max="3" step="1" value="1">
         </div>
 
         <div class="slider-item">
           <div class="slider-head">
-            <label for="slider-suckDuration">Insugningstid (<code>suckDuration</code>)</label>
-            <span class="slider-val" id="val-suckDuration">2 s</span>
-          </div>
-          <input id="slider-suckDuration" type="range" min="0.8" max="4.5" step="0.2" value="2">
-        </div>
-
-        <div class="slider-item">
-          <div class="slider-head">
-            <label for="slider-hitsToCapture">Pilträffar Akt 2 (<code>hitsToCapture</code>)</label>
+            <label for="slider-hitsToCapture">Totala pilträffar (<code>hitsToCapture</code>)</label>
             <span class="slider-val" id="val-hitsToCapture">7</span>
           </div>
-          <input id="slider-hitsToCapture" type="range" min="4" max="12" step="1" value="7">
+          <input id="slider-hitsToCapture" type="range" min="4" max="13" step="1" value="7">
         </div>
 
         <div class="slider-item">
@@ -1894,12 +2132,20 @@
           <input id="slider-dartSpeed" type="range" min="2" max="8" step="0.5" value="4">
         </div>
 
+        <div class="slider-item">
+          <div class="slider-head">
+            <label for="slider-msgTimerSec">SMS-mätare tid (<code>msgTimerSec</code>)</label>
+            <span class="slider-val" id="val-msgTimerSec">8 s</span>
+          </div>
+          <input id="slider-msgTimerSec" type="range" min="4" max="16" step="1" value="8">
+        </div>
+
         <div class="debug-grid" id="sensor-debug">
           <div>Läge: <b id="dbg-mode">2D</b></div>
-          <div>Gyro/Steg-sensor: <b id="dbg-sensors">Nej / Nej</b></div>
+          <div>Gyroskop: <b id="dbg-sensors">Nej</b></div>
           <div>Yaw / Pitch: <b id="dbg-angles">0.0° / 0.0°</b></div>
           <div>Status: <b id="dbg-act">Akt 1</b></div>
-          <div class="debug-full">Accel / Steg: <b id="dbg-accel">0.0 m/s² (topp 0.0) · 0 steg</b></div>
+          <div class="debug-full">Spökkamera fokus: <b id="dbg-focus">16 / mål 74 (Suddig)</b></div>
         </div>
 
         <div class="trim-actions">

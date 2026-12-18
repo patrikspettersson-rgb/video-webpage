@@ -1,44 +1,64 @@
 /**
- * SpiritGame — Pure 2-act game physics & state machine for "Fånga Swish-anden" (Fas 1c).
+ * SpiritGame — Pure 2-act game physics & state machine for "Fånga Swish-anden" (Fas 1d).
  *
- * Act 1: 360° AR/2D stealth tracking with pedometer distance (startDistance 4.5 m -> < 0.8 m),
- *        shake spook backoff (+1.2 m above shakeLimit), and "🌀 Sug in i mobilen" (~2 s vortex).
- * Act 2: "Jul-OS" smartphone-in-smartphone chase across Hemskärm + 4 modular apps
- *        (Bilder -> Meddelanden -> Inställningar -> Swish-final) with Glöggpilar (hitsToCapture: 7).
+ * Act 1 ("Spökkameran" ~30 s):
+ *   - Spirit floats as a blurry, softly glowing silhouette inside a comfortable forward sector
+ *     (`sectorLimit`, default ±70° yaw so it works sitting on the sofa or standing).
+ *   - Player keeps the spirit inside the camera viewfinder and drags the bottom focus slider
+ *     (`0..100`) until blur vanishes (within `focusTolerance`).
+ *   - On nearing sharp focus the first time, the spirit grins and shifts focal depth
+ *     `focusShiftCount` times (default 1) for a quick fine-tune.
+ *   - When the focus ring locks green, "📸 Fånga" lights up: shutter + flash snaps a photo frame
+ *     around the spirit, shrinks into a thumbnail, and dives straight into the Bilder icon on Jul-OS!
+ *
+ * Act 2 ("Jul-OS"):
+ *   - Lands straight in Bilder, scampers briefly across Hemskärm with teasing push notifications
+ *     between apps, and challenges the player across 4 modular app quests:
+ *     Bilder (frost wipe + 2 hits) -> Meddelanden (cancel prank SMS within `msgTimerSec` + 2 hits)
+ *     -> Inställningar (4-switch coupled puzzle + 2 hits) -> Swish-final (final lock/hit -> victory).
  *
  * Strictly decoupled from DOM, sensors, audio, and Canvas rendering (safe to import in Node CLI).
  */
 
 export const DEFAULT_CONFIG = Object.freeze({
-  startDistance: 4.5,   // m initial distance to spirit in Act 1
-  stepSize: 0.65,       // m closer per calm step toward spirit
-  shakeLimit: 14,       // m/s² shake threshold that spooks spirit (~1.2 m back)
-  suckDuration: 2.0,    // s hold duration to suck spirit into phone (< 0.8 m)
-  hitsToCapture: 7,     // total glöggpil hits in Act 2 to drain rowdiness 100% -> 0%
-  dartSpeed: 4.0,       // 1/s glöggpil flight speed (~0.25 s flight time at 4.0)
+  sectorLimit: 70,      // ±deg comfortable forward yaw sector in Act 1
+  focusTolerance: 8,    // ±focus units (0..100 scale) for razor-sharp green lock
+  focusShiftCount: 1,   // mischievous depth-of-field shifts before green lock
+  hitsToCapture: 7,     // total glöggpil hits (apps + final Swish) to capture
+  dartSpeed: 4,         // 1/s glöggpil flight speed (~0.25 s flight time at 4.0)
+  msgTimerSec: 8,       // s send-meter countdown per prank-SMS attempt in Meddelanden
 });
 
-export const CAPTURE_DISTANCE_M = 0.8;
-export const SPOOK_BACKOFF_M = 1.2;
-export const DART_COOLDOWN_SEC = 0.26;
-export const STEP_COOLDOWN_SEC = 0.26;
-export const ALIGN_CONE_DEG = 40;
+export const VIEWFINDER_HALF_YAW_DEG = 23;
+export const VIEWFINDER_HALF_PITCH_DEG = 23;
+export const DART_COOLDOWN_SEC = 0.24;
 
 export const APP_ORDER = Object.freeze(['photos', 'messages', 'settings']);
 
-const HOME_ICON_ANCHORS = Object.freeze({
+export const HOME_ICON_ANCHORS = Object.freeze({
   photos: { x: 0.28, y: 0.36 },
   messages: { x: 0.72, y: 0.36 },
   settings: { x: 0.28, y: 0.60 },
   swish: { x: 0.72, y: 0.60 },
 });
 
-const HOME_TEASE_NOTIFS = [
-  { icon: '👻', title: 'Swish-anden · nyss', body: 'Haha! Lycka till att träffa mig bland dina appar!' },
-  { icon: '🍷', title: 'Glögg-varning', body: 'Swish-anden försöker beställa 40 kg skumtomtar!' },
-  { icon: '🎅', title: 'Nisse-larm', body: 'Skjut en glöggpil på anden så den tvingas in i en app!' },
-  { icon: '📱', title: 'Jul-OS Säkerhet', body: 'Okänd julklappsande skuttar runt på hemskärmen!' },
-];
+const BETWEEN_APP_TEASE_NOTIFS = Object.freeze({
+  messages: {
+    icon: '👻',
+    title: 'Swish-anden · Retfull flykt',
+    body: 'Haha! Nu pilar jag in i Meddelanden och messar bort din julswish!',
+  },
+  settings: {
+    icon: '😈',
+    title: 'Swish-anden · Bus på hemskärmen',
+    body: 'Stoppade du mitt SMS?! Då trasslar jag ihop dina reglage i Inställningar!',
+  },
+  swish: {
+    icon: '💚',
+    title: 'Swish · Alla appar säkrade!',
+    body: 'Stökighet 0 %! Anden har ingenstans kvar att fly — öppna Swish-fällan!',
+  },
+});
 
 export function wrapAngle360(deg) {
   return ((deg % 360) + 360) % 360;
@@ -70,39 +90,44 @@ export class SpiritGame {
   }
 
   setConfig(partial) {
-    const prevStart = this.config.startDistance;
+    const prevShiftCount = this.config.focusShiftCount;
     const next = { ...this.config };
-    if (partial.startDistance !== undefined) {
-      next.startDistance = clamp(Number(partial.startDistance), 1.5, 9.0);
+
+    if (partial.sectorLimit !== undefined) {
+      next.sectorLimit = clamp(Math.round(Number(partial.sectorLimit)), 35, 120);
     }
-    if (partial.stepSize !== undefined) {
-      next.stepSize = clamp(Number(partial.stepSize), 0.25, 1.5);
+    if (partial.focusTolerance !== undefined) {
+      next.focusTolerance = clamp(Math.round(Number(partial.focusTolerance)), 3, 20);
     }
-    if (partial.shakeLimit !== undefined) {
-      next.shakeLimit = clamp(Number(partial.shakeLimit), 6, 30);
-    }
-    if (partial.suckDuration !== undefined) {
-      next.suckDuration = clamp(Number(partial.suckDuration), 0.8, 4.5);
+    if (partial.focusShiftCount !== undefined) {
+      next.focusShiftCount = clamp(Math.round(Number(partial.focusShiftCount)), 0, 3);
     }
     if (partial.hitsToCapture !== undefined) {
-      next.hitsToCapture = clamp(Math.round(Number(partial.hitsToCapture)), 4, 12);
+      next.hitsToCapture = clamp(Math.round(Number(partial.hitsToCapture)), 4, 13);
     }
     if (partial.dartSpeed !== undefined) {
       next.dartSpeed = clamp(Number(partial.dartSpeed), 2.0, 8.0);
     }
+    if (partial.msgTimerSec !== undefined) {
+      next.msgTimerSec = clamp(Math.round(Number(partial.msgTimerSec)), 4, 16);
+    }
     this.config = next;
 
-    // Live-adjust Act 1 distance proportionally if still at initial start distance
-    if (
-      this.act === 1 &&
-      partial.startDistance !== undefined &&
-      this.stats.stepsAct1 === 0 &&
-      Math.abs(this.distance - prevStart) < 0.05
-    ) {
-      this.distance = next.startDistance;
+    if (this.act === 1) {
+      // Keep spirit clamped within updated forward sector
+      const signedYaw = shortestAngleDiff(0, this.spirit.yaw);
+      const maxYaw = Math.max(20, next.sectorLimit - 8);
+      if (Math.abs(signedYaw) > maxYaw) {
+        this.spirit.yaw = wrapAngle360(clamp(signedYaw, -maxYaw, maxYaw));
+      }
+      if (partial.focusShiftCount !== undefined && this.shiftsTriggered === 0) {
+        this.focusShiftsLeft = next.focusShiftCount;
+      } else if (partial.focusShiftCount !== undefined && next.focusShiftCount !== prevShiftCount) {
+        this.focusShiftsLeft = Math.max(0, next.focusShiftCount - this.shiftsTriggered);
+      }
+      this._evaluateAct1Focus(false);
     }
 
-    // Recompute Act 2 remaining quotas cleanly if hitsToCapture slider changes live
     if (this.act === 2 && partial.hitsToCapture !== undefined) {
       this._rebalanceAct2Quotas();
     }
@@ -113,55 +138,56 @@ export class SpiritGame {
   }
 
   reset(initialMode = '2d') {
-    this.status = 'idle'; // 'idle' | 'playing' | 'swish_vortex' | 'victory'
+    this.status = 'idle'; // 'idle' | 'playing' | 'photo_transition' | 'swish_vortex' | 'victory'
     this.act = 1; // 1 | 2
 
-    // Act 1 state
-    this.distance = this.config.startDistance;
-    this.isFacingSpirit = false;
-    this.suckProgress = 0; // 0..1
-    this.isSucking = false;
-    this.stepBob = 0; // 0..1 visual camera footstep bob
-    this._stepCooldown = 0;
-    this._spookCooldown = 0;
+    // Act 1 ("Spökkameran") state
+    this.focusValue = 16; // 0..100 user slider
+    this.targetFocus = 74; // 0..100 spirit focal depth
+    this.focusShiftsLeft = this.config.focusShiftCount;
+    this.shiftsTriggered = 0;
+    this._focusShiftCooldown = 0;
+    this.blurAmount = 1; // 0 (razor-sharp) .. 1 (very blurry silhouette)
+    this.sharpness = 0; // 0..1 inverse of blurAmount
+    this.isInViewfinder = false;
+    this.isFocusLocked = false;
+    this._lockGraceTimer = 0;
+    this._photoTransitionTimer = 0;
+    this._photoTransitionDuration = 1.12;
 
     this.spirit = {
-      yaw: 48,
+      yaw: 32,
       pitch: 2,
       vyaw: 0,
       vpitch: 0,
+      wanderCenterYaw: 28,
       wanderPhase: Math.random() * Math.PI * 2,
-      scale: this._distanceToScale(this.config.startDistance),
-      spookTimer: 0,
+      scale: 1.05,
+      grinTimer: 0,
       hitFlash: 0,
     };
     this.particles3D = [];
 
     // Act 2 ("Jul-OS") state
     this.rowdiness = 100; // 100% -> 0%
-    this.act2Hits = 0;
+    this.act2AppHits = 0;
     this.activeAppId = null; // null = Hemskärm, or 'photos' | 'messages' | 'settings' | 'swish'
     this.currentStageIdx = 0; // 0=photos, 1=messages, 2=settings, 3=swish
     this.quotas = this._buildQuotas(this.config.hitsToCapture);
     this.apps = this._createInitialApps(this.quotas);
 
     this.homeSpirit = {
-      x: 0.5,
-      y: 0.42,
-      vx: 0,
-      vy: 0,
-      wanderPhase: 0,
-      pauseTimer: 0,
-      loose: false, // true when player must shoot spirit on Hemskärm
-      escapingToAppId: null, // non-null during visible dash into target app icon
-      escapeTimer: 0,
-      escapeDuration: 0.95,
-      fromX: 0.5,
-      fromY: 0.42,
-      toX: 0.28,
+      x: 0.28,
+      y: 0.36,
+      fromX: 0.28,
+      fromY: 0.36,
+      toX: 0.72,
       toY: 0.36,
+      escapingToAppId: null, // non-null during playful scamper across Hemskärm to next app
+      escapeTimer: 0,
+      escapeDuration: 1.45,
       hitFlash: 0,
-      visible: true,
+      visible: false,
     };
 
     this.dartCooldown = 0;
@@ -169,8 +195,6 @@ export class SpiritGame {
     this.particles2D = [];
     this.screenShake = 0;
 
-    this._notifTimer = 2.4;
-    this._notifCursor = 0;
     this._swishVortexTimer = 0;
 
     this._modesSeen = new Set();
@@ -178,10 +202,13 @@ export class SpiritGame {
 
     this.stats = {
       elapsedSec: 0,
-      stepsAct1: 0,
+      photoTimeSec: 0,
+      photoSkipped: false,
       dartsFired: 0,
       dartHits: 0,
-      spookCount: 0,
+      questsCleared: 0,
+      totalQuests: 4,
+      focusShiftsHandled: 0,
       modeLabel: initialMode === 'ar' ? 'AR' : '2D',
     };
 
@@ -193,13 +220,23 @@ export class SpiritGame {
     this.reset(mode);
     this.status = 'playing';
     this.act = 1;
-    this.distance = this.config.startDistance;
 
-    // Spawn spirit 36°–56° to left or right so player turns toward green radar/edge arrow first
+    // Spawn spirit comfortably within forward sectorLimit (±24°..±min(48°, sectorLimit - 12°))
+    const maxSpawn = Math.max(18, Math.min(46, this.config.sectorLimit - 14));
+    const minSpawn = Math.min(22, maxSpawn);
     const side = Math.random() < 0.5 ? 1 : -1;
-    this.spirit.yaw = wrapAngle360(side * (36 + Math.random() * 20));
+    const spawnYaw = side * (minSpawn + Math.random() * Math.max(2, maxSpawn - minSpawn));
+
+    this.spirit.wanderCenterYaw = spawnYaw;
+    this.spirit.yaw = wrapAngle360(spawnYaw);
     this.spirit.pitch = (Math.random() - 0.5) * 10;
-    this.spirit.scale = this._distanceToScale(this.distance);
+    this.spirit.scale = 1.08;
+
+    this.focusValue = 16;
+    this.targetFocus = 68 + Math.round(Math.random() * 16); // 68..84 so player clearly drags upward first
+    this.focusShiftsLeft = this.config.focusShiftCount;
+    this.shiftsTriggered = 0;
+    this._evaluateAct1Focus(false);
   }
 
   recordMode(mode) {
@@ -214,72 +251,68 @@ export class SpiritGame {
     }
   }
 
-  canSuckInAct1() {
-    return this.status === 'playing' && this.act === 1 && this.distance < CAPTURE_DISTANCE_M;
+  /**
+   * Updates the player's one-handed camera focus slider (0..100) in Act 1.
+   */
+  setFocusValue(val) {
+    if (this.act !== 1) return;
+    this.focusValue = clamp(Number(val) || 0, 0, 100);
+    if (this.status === 'playing') {
+      this._evaluateAct1Focus(true);
+    }
+  }
+
+  canSnapPhoto() {
+    return (
+      this.status === 'playing' &&
+      this.act === 1 &&
+      (this.isFocusLocked || this._lockGraceTimer > 0)
+    );
   }
 
   /**
-   * Registers one calm sneaky footstep in Act 1 (from DeviceMotion pedometer or 2D fallback button).
+   * Triggered when player presses "📸 Fånga" in Act 1.
+   * Starts the camera flash + shrinking photo-frame dive straight into Bilder on Jul-OS.
    */
-  takeStep(aimYaw, aimPitch) {
+  snapPhoto() {
     if (this.status !== 'playing' || this.act !== 1) {
       return { ok: false, reason: 'not_act1' };
     }
-    if (this.isSucking) {
-      return { ok: false, reason: 'sucking' };
-    }
-    if (this._stepCooldown > 0) {
-      return { ok: false, reason: 'cooldown' };
-    }
-
-    this._stepCooldown = STEP_COOLDOWN_SEC;
-
-    const distDeg = angularDistance(
-      wrapAngle360(aimYaw),
-      clamp(aimPitch, -35, 35),
-      this.spirit.yaw,
-      this.spirit.pitch
-    );
-
-    if (distDeg > ALIGN_CONE_DEG + 18) {
-      this._pendingEvents.push({
-        type: 'step_misaligned',
-        degAway: Math.round(distDeg),
-      });
-      return { ok: false, reason: 'misaligned', degAway: Math.round(distDeg) };
+    if (!this.canSnapPhoto()) {
+      return {
+        ok: false,
+        reason: this.isInViewfinder ? 'not_focused' : 'not_in_viewfinder',
+      };
     }
 
-    // Full step inside green cone (<= 40°), slightly angled step in outer fringe (40°..58°)
-    const factor = distDeg <= ALIGN_CONE_DEG ? 1.0 : 0.65;
-    this.stats.stepsAct1 += 1;
-    this.stepBob = 1.0;
-    this.distance = Math.max(0.25, this.distance - this.config.stepSize * factor);
-    this.spirit.scale = this._distanceToScale(this.distance);
+    this.stats.photoTimeSec = this.stats.elapsedSec;
+    this.stats.photoSkipped = false;
+    this.isFocusLocked = true;
+    this.blurAmount = 0;
+    this.sharpness = 1;
+    this.status = 'photo_transition';
+    this._photoTransitionTimer = 0;
+    this.screenShake = 0.36;
 
-    const readyToSuck = this.distance < CAPTURE_DISTANCE_M;
     this._pendingEvents.push({
-      type: 'step_taken',
-      distance: this.distance,
-      steps: this.stats.stepsAct1,
-      readyToSuck,
+      type: 'photo_snapped',
+      photoTimeSec: this.stats.photoTimeSec,
     });
 
-    return { ok: true, distance: this.distance, readyToSuck };
+    return { ok: true, photoTimeSec: this.stats.photoTimeSec };
   }
 
   /**
-   * Transitions from Act 1 into Act 2 ("Jul-OS"). Can be triggered by completing suction
-   * or directly via Trim-panel "⏭ Hoppa till Akt 2".
+   * Enters Act 2 ("Jul-OS") and lands the spirit directly in the Bilder app!
    */
   enterAct2(skipped = false) {
-    if (this.status === 'idle') {
-      this.status = 'playing';
+    if (skipped && this.stats.photoTimeSec === 0) {
+      this.stats.photoSkipped = true;
     }
+    this.status = 'playing';
     this.act = 2;
-    this.isSucking = false;
-    this.suckProgress = 0;
     this.rowdiness = 100;
-    this.act2Hits = 0;
+    this.act2AppHits = 0;
     this.activeAppId = null;
     this.currentStageIdx = 0;
 
@@ -288,23 +321,19 @@ export class SpiritGame {
     this.screenDarts = [];
     this.particles2D = [];
 
-    // Start on Jul-OS Hemskärm with spirit loose and darting between icons!
-    this.homeSpirit.x = 0.5;
-    this.homeSpirit.y = 0.44;
-    this.homeSpirit.vx = 0;
-    this.homeSpirit.vy = 0;
-    this.homeSpirit.loose = true;
     this.homeSpirit.escapingToAppId = null;
-    this.homeSpirit.visible = true;
+    this.homeSpirit.visible = false;
     this.homeSpirit.hitFlash = 0;
 
-    this._notifTimer = 0.65;
-    this.screenShake = skipped ? 0.15 : 0.45;
+    this.screenShake = skipped ? 0.14 : 0.38;
 
     this._pendingEvents.push({
       type: 'entered_act2',
       skipped,
     });
+
+    // Directly after photo capture in Act 1, spirit lands straight in Bilder-appen!
+    this._landSpiritInAppIcon('photos', this._pendingEvents);
   }
 
   skipToAct2() {
@@ -327,8 +356,8 @@ export class SpiritGame {
     if (!app.unlocked) {
       return { ok: false, reason: 'locked_swish' };
     }
-    if (this.homeSpirit.loose || this.homeSpirit.escapingToAppId) {
-      return { ok: false, reason: 'spirit_on_home' };
+    if (this.homeSpirit.escapingToAppId) {
+      return { ok: false, reason: 'spirit_scampering' };
     }
     if (!app.hasSpirit) {
       return { ok: false, reason: 'spirit_elsewhere' };
@@ -343,6 +372,22 @@ export class SpiritGame {
       requiredHits: app.maxHits,
     });
     return { ok: true, appId, requiredHits: app.maxHits };
+  }
+
+  /**
+   * Called when an open app's secondary puzzle (e.g. blocking prank SMS in Meddelanden
+   * or completing the 4 coupled toggles in Inställningar) finishes AFTER the required
+   * Glöggpil hits were already landed.
+   */
+  completeActiveAppQuest(appId) {
+    if (this.status !== 'playing' || this.act !== 2 || this.activeAppId !== appId) {
+      return false;
+    }
+    const app = this.apps[appId];
+    if (!app || app.cleared) return false;
+
+    this._handleRegularAppCleared(appId, this._pendingEvents);
+    return true;
   }
 
   /**
@@ -374,15 +419,6 @@ export class SpiritGame {
 
   /**
    * Advances Act 1 or Act 2 simulation by `dt` seconds.
-   * @param {number} dt
-   * @param {object} input
-   * @param {number} [input.aimYaw]
-   * @param {number} [input.aimPitch]
-   * @param {number} [input.angularSpeed]
-   * @param {number} [input.maxAccel]
-   * @param {number} [input.steps]
-   * @param {boolean} [input.suckActive]
-   * @param {(x: number, y: number, activeAppId: string) => object} [input.resolveAppDart]
    */
   update(dt, input = {}) {
     const safeDt = Math.max(0.001, Math.min(0.05, dt));
@@ -390,17 +426,25 @@ export class SpiritGame {
 
     this.screenShake = Math.max(0, this.screenShake - safeDt * 5.2);
     this.dartCooldown = Math.max(0, this.dartCooldown - safeDt);
-    this._stepCooldown = Math.max(0, this._stepCooldown - safeDt);
-    this._spookCooldown = Math.max(0, this._spookCooldown - safeDt);
-    this.stepBob = Math.max(0, this.stepBob - safeDt * 3.6);
+    this._focusShiftCooldown = Math.max(0, this._focusShiftCooldown - safeDt);
 
     this._updateParticles3D(safeDt);
     this._updateParticles2D(safeDt);
 
+    // Act 1 -> Act 2 shrinking photo-frame flight into Bilder icon
+    if (this.status === 'photo_transition') {
+      this._photoTransitionTimer += safeDt;
+      if (this._photoTransitionTimer >= this._photoTransitionDuration) {
+        this.enterAct2(false);
+        events.push(...this._pendingEvents.splice(0, this._pendingEvents.length));
+      }
+      return events;
+    }
+
+    // Swish-final celebratory emerald vortex + confetti
     if (this.status === 'swish_vortex') {
       this._swishVortexTimer -= safeDt;
-      // Spawn continuous celebratory emerald swirl + confetti particles
-      if (Math.random() < 0.75) {
+      if (Math.random() < 0.78) {
         const ang = Math.random() * Math.PI * 2;
         const colors = ['#34d399', '#10b981', '#fde047', '#38bdf8', '#fb7185', '#ffffff'];
         this._spawnParticle2D({
@@ -442,134 +486,121 @@ export class SpiritGame {
   _updateAct1(dt, input, events) {
     const aimYaw = wrapAngle360(input.aimYaw || 0);
     const aimPitch = clamp(input.aimPitch || 0, -35, 35);
-    const angularSpeed = Math.max(0, input.angularSpeed || 0);
-    const maxAccel = Math.max(0, input.maxAccel || 0);
-    const pedometerSteps = Math.max(0, input.steps || 0);
-    const suckActive = Boolean(input.suckActive);
-
     const sp = this.spirit;
     const cfg = this.config;
 
-    sp.spookTimer = Math.max(0, sp.spookTimer - dt);
-    sp.hitFlash = Math.max(0, sp.hitFlash - dt * 5);
+    sp.grinTimer = Math.max(0, sp.grinTimer - dt);
+    sp.hitFlash = Math.max(0, sp.hitFlash - dt * 4.5);
 
-    const aimDist = angularDistance(aimYaw, aimPitch, sp.yaw, sp.pitch);
-    this.isFacingSpirit = aimDist <= ALIGN_CONE_DEG;
+    // Gentle floating motion inside comfortable forward sector (±sectorLimit)
+    const maxSectorYaw = Math.max(20, cfg.sectorLimit - 8);
+    sp.wanderPhase += dt * (this.isFocusLocked ? 0.55 : 0.92);
+    const wanderOffset = Math.sin(sp.wanderPhase) * Math.min(16, maxSectorYaw * 0.32);
+    const desiredSignedYaw = clamp(sp.wanderCenterYaw + wanderOffset, -maxSectorYaw, maxSectorYaw);
+    const currentSignedYaw = shortestAngleDiff(0, sp.yaw);
+    const nextSignedYaw = currentSignedYaw + (desiredSignedYaw - currentSignedYaw) * Math.min(1, dt * 2.8);
+    sp.yaw = wrapAngle360(nextSignedYaw);
 
-    // 1. Shake / Hasty movement check (> shakeLimit spooks spirit ~1.2 m back!)
-    const angularEquivAccel = angularSpeed / 21.5; // ~300 deg/s frantic whip ~= 14 m/s²
-    const effectiveShake = Math.max(maxAccel, angularEquivAccel);
+    const desiredPitch = Math.cos(sp.wanderPhase * 1.25) * 7;
+    sp.pitch = clamp(sp.pitch + (desiredPitch - sp.pitch) * Math.min(1, dt * 2.8), -18, 18);
 
-    if (effectiveShake > cfg.shakeLimit && this._spookCooldown <= 0) {
-      this._spookCooldown = 1.25;
-      this.isSucking = false;
-      this.suckProgress = 0;
-      this.distance = Math.min(Math.max(cfg.startDistance, 4.5) + 1.0, this.distance + SPOOK_BACKOFF_M);
-      sp.scale = this._distanceToScale(this.distance);
-      sp.spookTimer = 0.95;
-      sp.hitFlash = 1.0;
-      sp.vyaw += (Math.random() < 0.5 ? 1 : -1) * 72;
-      this.screenShake = Math.max(this.screenShake, 0.62);
-      this.stats.spookCount += 1;
+    // Viewfinder check
+    const dxDeg = shortestAngleDiff(aimYaw, sp.yaw);
+    const dyDeg = sp.pitch - aimPitch;
+    this.isInViewfinder =
+      Math.abs(dxDeg) <= VIEWFINDER_HALF_YAW_DEG &&
+      Math.abs(dyDeg) <= VIEWFINDER_HALF_PITCH_DEG;
 
-      for (let i = 0; i < 20; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const spd = 22 + Math.random() * 44;
-        this._spawnParticle3D({
-          yaw: sp.yaw,
-          pitch: sp.pitch,
-          vyaw: Math.cos(a) * spd,
-          vpitch: Math.sin(a) * spd * 0.75,
-          life: 0.45 + Math.random() * 0.25,
-          color: i % 2 === 0 ? '#fb7185' : '#fde047',
-          size: 3 + Math.random() * 2.5,
-        });
-      }
+    const prevLocked = this.isFocusLocked;
+    const prevShiftsLeft = this.focusShiftsLeft;
 
+    this._evaluateAct1Focus(true);
+
+    if (this.focusShiftsLeft < prevShiftsLeft) {
       events.push({
-        type: 'spirit_spooked',
-        distance: this.distance,
+        type: 'focus_shifted',
+        shiftsLeft: this.focusShiftsLeft,
+        targetFocus: this.targetFocus,
       });
-    } else if (pedometerSteps > 0) {
-      // 2. Consume rhythmic pedometer steps from DeviceMotion
-      for (let s = 0; s < pedometerSteps; s++) {
-        this._stepCooldown = 0; // allow hardware batch cleanly
-        this.takeStep(aimYaw, aimPitch);
-      }
-      if (this._pendingEvents.length) {
-        events.push(...this._pendingEvents.splice(0, this._pendingEvents.length));
-      }
+    } else if (!prevLocked && this.isFocusLocked) {
+      events.push({
+        type: 'focus_locked',
+      });
     }
 
-    // 3. Suction into phone when distance < 0.8 m
-    if (this.canSuckInAct1() && suckActive) {
-      this.isSucking = true;
-      this.suckProgress = Math.min(1, this.suckProgress + dt / Math.max(0.5, cfg.suckDuration));
-      this.screenShake = Math.max(this.screenShake, 0.1 + this.suckProgress * 0.34);
-
-      // Pull spirit into center vortex
-      const pullYaw = shortestAngleDiff(sp.yaw, aimYaw);
-      const pullPitch = aimPitch - 6 - sp.pitch;
-      sp.yaw = wrapAngle360(sp.yaw + pullYaw * Math.min(1, dt * (4 + this.suckProgress * 8)));
-      sp.pitch = clamp(sp.pitch + pullPitch * Math.min(1, dt * (4 + this.suckProgress * 8)), -30, 30);
-
-      // Scale pulses then shrinks into phone glass at climax
-      const baseScale = this._distanceToScale(this.distance);
-      sp.scale = baseScale * (1 - Math.pow(this.suckProgress, 2.2) * 0.72);
-
-      // Spiral suction particles
-      for (let k = 0; k < 2; k++) {
-        const ang = Math.random() * Math.PI * 2;
-        const rad = 16 + (1 - this.suckProgress) * 18;
-        this._spawnParticle3D({
-          yaw: aimYaw + Math.cos(ang) * rad,
-          pitch: aimPitch - 6 + Math.sin(ang) * rad * 0.7,
-          vyaw: -Math.cos(ang) * 48,
-          vpitch: -Math.sin(ang) * 36,
-          life: 0.35,
-          color: k % 2 === 0 ? '#34d399' : '#38bdf8',
-          size: 3.2,
-        });
-      }
-
-      if (this.suckProgress >= 1) {
-        this.enterAct2(false);
-        events.push(...this._pendingEvents.splice(0, this._pendingEvents.length));
-        return;
-      }
-    } else {
-      this.isSucking = false;
-      if (this.suckProgress > 0) {
-        this.suckProgress = Math.max(0, this.suckProgress - dt * 1.1);
-      }
-
-      // Gentle floating spirit movement in the room
-      sp.wanderPhase += dt * (this.distance < CAPTURE_DISTANCE_M ? 1.5 : 0.95);
-      const wanderAmp = this.distance < CAPTURE_DISTANCE_M ? 9 : 13;
-      const desiredVyaw = Math.sin(sp.wanderPhase) * wanderAmp;
-      const desiredVpitch = Math.cos(sp.wanderPhase * 1.3) * 5 - sp.pitch * 0.35;
-
-      const blend = 1 - Math.exp(-dt * 4.0);
-      sp.vyaw += (desiredVyaw - sp.vyaw) * blend;
-      sp.vpitch += (desiredVpitch - sp.vpitch) * blend;
-      sp.yaw = wrapAngle360(sp.yaw + sp.vyaw * dt);
-      sp.pitch = clamp(sp.pitch + sp.vpitch * dt, -24, 24);
-      sp.scale += (this._distanceToScale(this.distance) - sp.scale) * Math.min(1, dt * 8);
+    if (!this.isFocusLocked) {
+      this._lockGraceTimer = Math.max(0, this._lockGraceTimer - dt);
     }
 
-    // Subtle ambient sparkles around spirit in Act 1
+    // Ambient ghostly glow motes in Act 1
     this._trailTimer -= dt;
     if (this._trailTimer <= 0) {
-      this._trailTimer = 0.1;
+      this._trailTimer = 0.12;
       this._spawnParticle3D({
-        yaw: sp.yaw + (Math.random() - 0.5) * 4,
-        pitch: sp.pitch + (Math.random() - 0.5) * 4,
-        vyaw: (Math.random() - 0.5) * 8,
-        vpitch: 4 + Math.random() * 8,
-        life: 0.45,
-        color: this.canSuckInAct1() ? '#34d399' : '#38bdf8',
-        size: 2.4,
+        yaw: sp.yaw + (Math.random() - 0.5) * 5,
+        pitch: sp.pitch + (Math.random() - 0.5) * 5,
+        vyaw: (Math.random() - 0.5) * 7,
+        vpitch: 3 + Math.random() * 7,
+        life: 0.5,
+        color: this.isFocusLocked ? '#34d399' : sp.grinTimer > 0 ? '#fbbf24' : '#38bdf8',
+        size: 2.3,
       });
+    }
+  }
+
+  _evaluateAct1Focus(allowShiftTrigger) {
+    const cfg = this.config;
+    let diff = Math.abs(this.focusValue - this.targetFocus);
+
+    // Mischievous depth-of-field shift when player first reaches near sharpness inside viewfinder!
+    if (
+      allowShiftTrigger &&
+      this.isInViewfinder &&
+      this.focusShiftsLeft > 0 &&
+      this._focusShiftCooldown <= 0 &&
+      diff <= cfg.focusTolerance + 3.5
+    ) {
+      this.focusShiftsLeft -= 1;
+      this.shiftsTriggered += 1;
+      this.stats.focusShiftsHandled += 1;
+      this._focusShiftCooldown = 0.55;
+      this.isFocusLocked = false;
+      this._lockGraceTimer = 0;
+
+      // Jump focal plane far enough away (at least ~30 units) for a fun quick fine-tune!
+      if (this.focusValue >= 52) {
+        this.targetFocus = 18 + Math.round(Math.random() * 16); // 18..34
+      } else {
+        this.targetFocus = 68 + Math.round(Math.random() * 18); // 68..86
+      }
+
+      this.spirit.grinTimer = 1.45;
+      this.spirit.hitFlash = 0.75;
+      // Slight cheeky hop inside forward sector
+      const maxSectorYaw = Math.max(20, cfg.sectorLimit - 10);
+      const hop = (Math.random() < 0.5 ? -1 : 1) * 9;
+      this.spirit.wanderCenterYaw = clamp(this.spirit.wanderCenterYaw + hop, -maxSectorYaw, maxSectorYaw);
+
+      diff = Math.abs(this.focusValue - this.targetFocus);
+    }
+
+    if (diff <= cfg.focusTolerance) {
+      if (this.isInViewfinder && this.focusShiftsLeft === 0) {
+        this.isFocusLocked = true;
+        this._lockGraceTimer = 0.35;
+        this.blurAmount = 0;
+        this.sharpness = 1;
+      } else {
+        this.isFocusLocked = false;
+        // Crisp optical plane even if slightly outside viewfinder frame, inviting centering
+        this.blurAmount = 0.08;
+        this.sharpness = 0.92;
+      }
+    } else {
+      this.isFocusLocked = false;
+      const norm = clamp((diff - cfg.focusTolerance) / 54, 0, 1);
+      this.blurAmount = clamp(0.14 + norm * 0.86, 0.14, 1);
+      this.sharpness = clamp(1 - this.blurAmount, 0, 1);
     }
   }
 
@@ -577,67 +608,39 @@ export class SpiritGame {
     const hs = this.homeSpirit;
     hs.hitFlash = Math.max(0, hs.hitFlash - dt * 8);
 
-    // 1. Update Home screen spirit behavior when on Hemskärm (activeAppId === null)
-    if (this.activeAppId === null) {
-      if (hs.escapingToAppId) {
-        // Visible dash across Home screen into target app icon!
-        hs.escapeTimer += dt;
-        const t = clamp(hs.escapeTimer / hs.escapeDuration, 0, 1);
-        const ease = 1 - Math.pow(1 - t, 3);
-        hs.x = hs.fromX + (hs.toX - hs.fromX) * ease;
-        hs.y = hs.fromY + (hs.toY - hs.fromY) * ease - Math.sin(t * Math.PI) * 0.12;
-        hs.visible = t < 0.96;
+    // 1. Playful scamper across Hemskärm between apps before diving into next unlocked app!
+    if (this.activeAppId === null && hs.escapingToAppId) {
+      hs.escapeTimer += dt;
+      const t = clamp(hs.escapeTimer / hs.escapeDuration, 0, 1);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
-        if (Math.random() < 0.6) {
-          this._spawnParticle2D({
-            x: hs.x,
-            y: hs.y,
-            vx: (Math.random() - 0.5) * 0.15,
-            vy: (Math.random() - 0.5) * 0.15,
-            life: 0.35,
-            color: hs.escapingToAppId === 'swish' ? '#34d399' : '#fbbf24',
-            size: 3.5,
-          });
-        }
+      // Playful S-curve scamper across the Home screen wallpaper
+      const baseX = hs.fromX + (hs.toX - hs.fromX) * ease;
+      const baseY = hs.fromY + (hs.toY - hs.fromY) * ease;
+      const wiggleX = Math.sin(t * Math.PI * 2) * 0.14 * (1 - t * 0.5);
+      const arcY = -Math.sin(t * Math.PI) * 0.11;
 
-        if (t >= 1) {
-          const destId = hs.escapingToAppId;
-          hs.escapingToAppId = null;
-          hs.visible = false;
-          this._landSpiritInAppIcon(destId, events);
-        }
-      } else if (hs.loose) {
-        // Spirit darts playfully between app icons on Home screen & sends notifications
-        hs.visible = true;
-        hs.pauseTimer -= dt;
-        const slowFactor = hs.pauseTimer > 0 ? 0.22 : 1.0;
-        hs.wanderPhase += dt * 2.15 * slowFactor;
+      hs.x = clamp(baseX + wiggleX, 0.12, 0.88);
+      hs.y = clamp(baseY + arcY, 0.18, 0.78);
+      hs.visible = t < 0.97;
 
-        if (hs.pauseTimer <= -1.45) {
-          hs.pauseTimer = 0.55; // brief readable window for shooting!
-        }
+      if (Math.random() < 0.65) {
+        this._spawnParticle2D({
+          x: hs.x,
+          y: hs.y,
+          vx: (Math.random() - 0.5) * 0.16,
+          vy: (Math.random() - 0.5) * 0.16,
+          life: 0.36,
+          color: hs.escapingToAppId === 'swish' ? '#34d399' : '#fbbf24',
+          size: 3.4,
+        });
+      }
 
-        const targetX = 0.5 + Math.sin(hs.wanderPhase) * 0.30;
-        const targetY = 0.46 + Math.cos(hs.wanderPhase * 1.35) * 0.16;
-        const blend = 1 - Math.exp(-dt * 6.0);
-        hs.x += (targetX - hs.x) * blend;
-        hs.y += (targetY - hs.y) * blend;
-
-        // Periodic teasing pop-up notifications while loose on Hemskärm
-        this._notifTimer -= dt;
-        if (this._notifTimer <= 0) {
-          this._notifTimer = 4.4;
-          const item = HOME_TEASE_NOTIFS[this._notifCursor % HOME_TEASE_NOTIFS.length];
-          this._notifCursor += 1;
-          events.push({
-            type: 'os_notification',
-            icon: item.icon,
-            title: item.title,
-            body: item.body,
-          });
-        }
-      } else {
+      if (t >= 1) {
+        const destId = hs.escapingToAppId;
+        hs.escapingToAppId = null;
         hs.visible = false;
+        this._landSpiritInAppIcon(destId, events);
       }
     }
 
@@ -661,36 +664,25 @@ export class SpiritGame {
     const x = dart.targetX;
     const y = dart.targetY;
 
-    // Case A: Player is on Jul-OS Hemskärm
+    // On Home screen (e.g. playful shot during brief scamper)
     if (this.activeAppId === null) {
       const hs = this.homeSpirit;
-      if (hs.loose && hs.visible) {
+      if (hs.escapingToAppId && hs.visible) {
         const dist = Math.hypot(x - hs.x, y - hs.y);
-        if (dist <= 0.145) {
-          this._registerDamagingHit(x, y);
-          hs.loose = false;
+        if (dist <= 0.14) {
           hs.hitFlash = 1.0;
-
-          const nextAppId = APP_ORDER[this.currentStageIdx] || 'swish';
-          this._startSpiritDashToIcon(hs.x, hs.y, nextAppId);
-
-          events.push({
-            type: 'dart_hit',
-            location: 'home',
-            nextAppId,
-            rowdiness: this.rowdiness,
-          });
-          return;
-        }
-        if (dist <= 0.25) {
+          // Speed up dive into target app with a cheeky spice puff!
+          hs.escapeTimer = Math.max(hs.escapeTimer, hs.escapeDuration * 0.78);
+          this._spawnSpicePuff2D(x, y, false);
           events.push({ type: 'dart_swoosh' });
+          return;
         }
       }
       this._spawnMissPuff2D(x, y);
       return;
     }
 
-    // Case B: Player is inside an open modular app ('photos' | 'messages' | 'settings' | 'swish')
+    // Inside an open modular app ('photos' | 'messages' | 'settings' | 'swish')
     if (typeof resolveAppDart !== 'function') {
       this._spawnMissPuff2D(x, y);
       return;
@@ -711,8 +703,8 @@ export class SpiritGame {
 
     if (res.hit) {
       if (res.finalSwishCapture) {
-        // Final lock/hit inside Swish-appen!
         this.stats.dartHits += 1;
+        this.stats.questsCleared = 4;
         this.rowdiness = 0;
         if (app) {
           app.hits = 1;
@@ -729,60 +721,25 @@ export class SpiritGame {
         return;
       }
 
-      // Standard damaging hit inside Photos / Messages / Settings
-      this._registerDamagingHit(x, y);
-      if (app) {
-        app.hits += 1;
+      // Damaging hit inside Photos / Messages / Settings
+      const countTowardQuota = !app || app.hits < app.maxHits;
+      this.stats.dartHits += 1;
+      if (countTowardQuota) {
+        this._registerAppDamageHit(x, y);
+        if (app) app.hits += 1;
+      } else {
+        this._spawnSpicePuff2D(x, y, false);
       }
 
       events.push({
         type: 'dart_hit',
         location: this.activeAppId,
         rowdiness: this.rowdiness,
-        triggeredSabotage: Boolean(res.triggeredSabotage),
+        awaitingPuzzle: Boolean(res.awaitingPuzzle),
       });
 
       if (res.appCleared && app) {
-        app.cleared = true;
-        app.hasSpirit = false;
-        app.badge = 0;
-        const clearedAppId = this.activeAppId;
-        const anchor = HOME_ICON_ANCHORS[clearedAppId] || { x: 0.5, y: 0.45 };
-
-        // Advance stage index: 0(photos) -> 1(messages) -> 2(settings) -> 3(swish)
-        this.currentStageIdx += 1;
-
-        events.push({
-          type: 'app_cleared',
-          appId: clearedAppId,
-          rowdiness: this.rowdiness,
-        });
-
-        // Return to Hemskärm and let spirit either roam loose (if home quota > 0) or dash visibly into next app!
-        this.activeAppId = null;
-        this.screenDarts = [];
-
-        if (this.currentStageIdx < APP_ORDER.length) {
-          const nextAppId = APP_ORDER[this.currentStageIdx];
-          const homeHookKey = this.currentStageIdx === 1 ? 'home2' : 'home3';
-          if (this.quotas[homeHookKey] > 0) {
-            this.homeSpirit.x = anchor.x;
-            this.homeSpirit.y = anchor.y;
-            this.homeSpirit.loose = true;
-            this.homeSpirit.visible = true;
-            this.homeSpirit.escapingToAppId = null;
-            this._notifTimer = 0.8;
-          } else {
-            this.homeSpirit.loose = false;
-            this._startSpiritDashToIcon(anchor.x, anchor.y, nextAppId);
-          }
-        } else {
-          // All 3 regular apps cleared -> force rowdiness to 0% & unlock Swish-final!
-          this.rowdiness = 0;
-          this.apps.swish.unlocked = true;
-          this.homeSpirit.loose = false;
-          this._startSpiritDashToIcon(anchor.x, anchor.y, 'swish');
-        }
+        this._handleRegularAppCleared(this.activeAppId, events);
       }
       return;
     }
@@ -793,17 +750,53 @@ export class SpiritGame {
     this._spawnMissPuff2D(x, y);
   }
 
-  _registerDamagingHit(x, y) {
-    this.stats.dartHits += 1;
-    this.act2Hits += 1;
-    const totalNeeded = Math.max(1, this.config.hitsToCapture);
-    const ratio = clamp(1 - this.act2Hits / totalNeeded, 0, 1);
+  _handleRegularAppCleared(clearedAppId, events) {
+    const app = this.apps[clearedAppId];
+    if (!app || app.cleared) return;
+
+    app.cleared = true;
+    app.hasSpirit = false;
+    app.badge = 0;
+    this.stats.questsCleared = APP_ORDER.filter((id) => this.apps[id]?.cleared).length;
+
+    const anchor = HOME_ICON_ANCHORS[clearedAppId] || { x: 0.5, y: 0.45 };
+    this.currentStageIdx += 1;
+
+    // Return to Hemskärm and let spirit scamper playfully across Home screen into next app!
+    this.activeAppId = null;
+    this.screenDarts = [];
+
+    const nextAppId =
+      this.currentStageIdx < APP_ORDER.length ? APP_ORDER[this.currentStageIdx] : 'swish';
+
+    if (nextAppId === 'swish') {
+      this.rowdiness = 0;
+      this.apps.swish.unlocked = true;
+    }
+
+    events.push({
+      type: 'app_cleared',
+      appId: clearedAppId,
+      nextAppId,
+      rowdiness: this.rowdiness,
+    });
+
+    this._startSpiritScamperToIcon(anchor.x, anchor.y, nextAppId, events);
+  }
+
+  _registerAppDamageHit(x, y) {
+    this.act2AppHits += 1;
+    const totalAppHitsNeeded = Math.max(
+      3,
+      this.quotas.photos + this.quotas.messages + this.quotas.settings
+    );
+    const ratio = clamp(1 - this.act2AppHits / totalAppHitsNeeded, 0, 1);
     this.rowdiness = Math.round(ratio * 100);
     this.screenShake = Math.max(this.screenShake, 0.28);
     this._spawnSpicePuff2D(x, y, false);
   }
 
-  _startSpiritDashToIcon(fromX, fromY, targetAppId) {
+  _startSpiritScamperToIcon(fromX, fromY, targetAppId, events) {
     const dest = HOME_ICON_ANCHORS[targetAppId] || { x: 0.5, y: 0.5 };
     const hs = this.homeSpirit;
     hs.fromX = fromX;
@@ -813,9 +806,20 @@ export class SpiritGame {
     hs.toX = dest.x;
     hs.toY = dest.y;
     hs.escapeTimer = 0;
-    hs.escapeDuration = 1.25;
+    hs.escapeDuration = targetAppId === 'swish' ? 1.25 : 1.55;
     hs.escapingToAppId = targetAppId;
     hs.visible = true;
+
+    const tease = BETWEEN_APP_TEASE_NOTIFS[targetAppId];
+    if (tease && events) {
+      events.push({
+        type: 'os_notification',
+        appId: targetAppId,
+        icon: tease.icon,
+        title: tease.title,
+        body: tease.body,
+      });
+    }
   }
 
   _landSpiritInAppIcon(appId, events) {
@@ -831,23 +835,23 @@ export class SpiritGame {
     const notifCopy = {
       photos: {
         icon: '🖼️',
-        title: 'Bilder · Ny aktivitet',
-        body: 'Swish-anden gömde sig bland årets foton! Öppna Bilder!',
+        title: 'Bilder · Spökfoto sparat!',
+        body: 'Swish-anden gömde sig bland årets foton! Svep bort frost & skjut 2 glöggpilar!',
       },
       messages: {
         icon: '💬',
-        title: 'Meddelanden · 1 nytt bus-SMS',
-        body: 'Swish-anden kapade familjechatten! Öppna Meddelanden!',
+        title: 'Meddelanden · Bus-SMS på väg!',
+        body: 'Anden försöker avboka din julswish! Öppna Meddelanden och stoppa utkastet!',
       },
       settings: {
         icon: '⚙️',
-        title: 'Inställningar · Sabotage!',
-        body: 'Swish-anden slog på Flygplansläge! Öppna Inställningar!',
+        title: 'Inställningar · Reglage-bus!',
+        body: 'Anden kopplade ihop dina julreglage! Öppna Inställningar!',
       },
       swish: {
         icon: '💚',
         title: 'Swish · Fällan upplåst!',
-        body: 'Stökighet 0 %! Anden är inträngd — öppna Swish och lås fällan!',
+        body: 'Stökighet 0 %! Öppna Swish och sätt sista låsningen!',
       },
     }[appId];
 
@@ -867,20 +871,18 @@ export class SpiritGame {
   }
 
   _buildQuotas(totalHits) {
-    const total = clamp(Math.round(totalHits), 4, 12);
-    // Base minimum: 1 hit on initial Home screen + 1 in each of the 3 apps = 4
-    const q = { home1: 1, photos: 1, home2: 0, messages: 1, home3: 0, settings: 1 };
-    let rem = total - 4;
-
-    // Bring apps up to 2 hits each first -> at total=7: home1=1, photos=2, messages=2, settings=2!
-    const growOrder = ['photos', 'messages', 'settings', 'home2', 'home3', 'photos', 'messages', 'settings'];
-    let idx = 0;
-    while (rem > 0 && idx < growOrder.length) {
-      q[growOrder[idx]] += 1;
-      rem -= 1;
-      idx += 1;
-    }
-    return q;
+    // Final lock/hit is in Swish (1), remaining (totalHits - 1) distributed across Photos, Messages, Settings.
+    // At default hitsToCapture = 7: photos = 2, messages = 2, settings = 2, swish = 1 (total = 7)!
+    const total = clamp(Math.round(totalHits), 4, 13);
+    const appPool = Math.max(3, total - 1);
+    const base = Math.floor(appPool / 3);
+    const rem = appPool % 3;
+    return {
+      photos: base + (rem >= 1 ? 1 : 0),
+      messages: base + (rem >= 2 ? 1 : 0),
+      settings: base,
+      swish: 1,
+    };
   }
 
   _rebalanceAct2Quotas() {
@@ -891,7 +893,8 @@ export class SpiritGame {
         this.apps[id].maxHits = Math.max(this.apps[id].hits + 1, q[id]);
       }
     }
-    const ratio = clamp(1 - this.act2Hits / Math.max(1, this.config.hitsToCapture), 0, 1);
+    const totalAppHitsNeeded = Math.max(3, q.photos + q.messages + q.settings);
+    const ratio = clamp(1 - this.act2AppHits / totalAppHitsNeeded, 0, 1);
     this.rowdiness = this.apps.swish?.unlocked ? 0 : Math.round(ratio * 100);
   }
 
@@ -944,10 +947,6 @@ export class SpiritGame {
     };
   }
 
-  _distanceToScale(distMeters) {
-    return clamp(1.38 / (0.35 + Math.max(0.2, distMeters) * 0.62), 0.38, 1.85);
-  }
-
   _spawnSpicePuff2D(x, y, isEmerald = false) {
     const palette = isEmerald
       ? ['#34d399', '#10b981', '#fde047', '#ffffff']
@@ -977,7 +976,7 @@ export class SpiritGame {
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
         life: 0.28,
-        color: i % 2 === 0 ? '#38bdf8' : '#fde047',
+        color: i % 2 === 0 ? '#38bdf8' : '#e0f2fe',
         size: 2.8,
       });
     }
@@ -1055,20 +1054,31 @@ export class SpiritGame {
   }
 
   getState() {
+    const photoTransitionProgress =
+      this.status === 'photo_transition'
+        ? clamp(this._photoTransitionTimer / this._photoTransitionDuration, 0, 1)
+        : 0;
+
     return {
       status: this.status,
       act: this.act,
-      distance: this.distance,
-      isFacingSpirit: this.isFacingSpirit,
-      canSuck: this.canSuckInAct1(),
-      isSucking: this.isSucking,
-      suckProgress: this.suckProgress,
-      stepBob: this.stepBob,
+
+      // Act 1 Ghost Camera state
+      focusValue: this.focusValue,
+      targetFocus: this.targetFocus,
+      focusShiftsLeft: this.focusShiftsLeft,
+      blurAmount: this.blurAmount,
+      sharpness: this.sharpness,
+      isInViewfinder: this.isInViewfinder,
+      isFocusLocked: this.isFocusLocked,
+      canSnap: this.canSnapPhoto(),
+      photoTransitionProgress,
       spirit: { ...this.spirit },
       particles3D: this.particles3D,
 
+      // Act 2 Jul-OS state
       rowdiness: this.rowdiness,
-      act2Hits: this.act2Hits,
+      act2AppHits: this.act2AppHits,
       activeAppId: this.activeAppId,
       apps: {
         photos: { ...this.apps.photos },

@@ -1,6 +1,7 @@
 /**
- * main.js — 60 FPS dual-act renderer, Jul-OS app coordinator, HUD binding, and Trim-panel
- * wiring together SoundEngine, SensorController, SpiritGame, and modular Jul-OS apps.
+ * main.js — 60 FPS dual-act renderer, Ghost Camera optical blur/focus & photo-frame flight,
+ * Jul-OS app coordinator, HUD binding, and Trim-panel wiring together SoundEngine,
+ * SensorController, SpiritGame, and modular Jul-OS apps (Fas 1d).
  */
 
 import { SoundEngine } from './audio.js';
@@ -8,7 +9,7 @@ import { SensorController, shortestAngleDiff } from './sensors.js';
 import {
   SpiritGame,
   DEFAULT_CONFIG,
-  CAPTURE_DISTANCE_M,
+  VIEWFINDER_HALF_YAW_DEG,
   angularDistance,
 } from './game.js';
 import { PhotosApp } from './apps/photos.js';
@@ -22,6 +23,7 @@ const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 const fxCanvas = document.getElementById('fx-canvas');
 const fxCtx = fxCanvas.getContext('2d');
+const cameraFlashEl = document.getElementById('camera-flash');
 
 const startScreen = document.getElementById('start-screen');
 const victoryScreen = document.getElementById('victory-screen');
@@ -33,7 +35,7 @@ const btnStart2d = document.getElementById('btn-start-2d');
 const btnPlayAgain = document.getElementById('btn-play-again');
 const btnVictoryTrim = document.getElementById('btn-victory-trim');
 
-// Act 1 HUD
+// Act 1 Ghost Camera HUD
 const hudTimer = document.getElementById('hud-timer');
 const btnRecenter = document.getElementById('btn-recenter');
 const btnMode = document.getElementById('btn-mode');
@@ -41,16 +43,16 @@ const btnMute = document.getElementById('btn-mute');
 const btnTrim = document.getElementById('btn-trim');
 const statusBanner = document.getElementById('status-banner');
 
-const distanceStepsLbl = document.getElementById('distance-steps-lbl');
-const distanceVal = document.getElementById('distance-val');
-const distanceFill = document.getElementById('distance-fill');
+const sharpnessStatusLbl = document.getElementById('sharpness-status-lbl');
+const sharpnessVal = document.getElementById('sharpness-val');
+const sharpnessFill = document.getElementById('sharpness-fill');
 
-const btnStep = document.getElementById('btn-step');
-const btnStepSub = document.getElementById('btn-step-sub');
-const btnSuck = document.getElementById('btn-suck');
-const btnSuckLabel = document.getElementById('btn-suck-label');
-const btnSuckSub = document.getElementById('btn-suck-sub');
-const suckProgressFill = document.getElementById('suck-progress-fill');
+const focusSliderCard = document.getElementById('focus-slider-card');
+const sliderCameraFocus = document.getElementById('slider-camera-focus');
+const focusDialVal = document.getElementById('focus-dial-val');
+const btnSnapPhoto = document.getElementById('btn-snap-photo');
+const btnSnapLabel = document.getElementById('btn-snap-label');
+const btnSnapSub = document.getElementById('btn-snap-sub');
 
 // Act 2 Jul-OS DOM
 const julosClock = document.getElementById('julos-clock');
@@ -99,10 +101,11 @@ const APP_ICON_ELS = {
   },
 };
 
-// Victory stats
+// Victory stats (5 items per ORDER #004)
 const statTime = document.getElementById('stat-time');
-const statSteps = document.getElementById('stat-steps');
+const statPhotoTime = document.getElementById('stat-photo-time');
 const statHits = document.getElementById('stat-hits');
+const statQuests = document.getElementById('stat-quests');
 const statMode = document.getElementById('stat-mode');
 
 // Trim panel
@@ -118,15 +121,15 @@ const dbgMode = document.getElementById('dbg-mode');
 const dbgSensors = document.getElementById('dbg-sensors');
 const dbgAngles = document.getElementById('dbg-angles');
 const dbgAct = document.getElementById('dbg-act');
-const dbgAccel = document.getElementById('dbg-accel');
+const dbgFocus = document.getElementById('dbg-focus');
 
 const SLIDERS = [
-  { key: 'startDistance', unit: ' m', el: document.getElementById('slider-startDistance'), valEl: document.getElementById('val-startDistance') },
-  { key: 'stepSize', unit: ' m', el: document.getElementById('slider-stepSize'), valEl: document.getElementById('val-stepSize') },
-  { key: 'shakeLimit', unit: ' m/s²', el: document.getElementById('slider-shakeLimit'), valEl: document.getElementById('val-shakeLimit') },
-  { key: 'suckDuration', unit: ' s', el: document.getElementById('slider-suckDuration'), valEl: document.getElementById('val-suckDuration') },
-  { key: 'hitsToCapture', unit: '', el: document.getElementById('slider-hitsToCapture'), valEl: document.getElementById('val-hitsToCapture') },
-  { key: 'dartSpeed', unit: ' /s', el: document.getElementById('slider-dartSpeed'), valEl: document.getElementById('val-dartSpeed') },
+  { key: 'sectorLimit', prefix: '±', unit: '°', el: document.getElementById('slider-sectorLimit'), valEl: document.getElementById('val-sectorLimit') },
+  { key: 'focusTolerance', prefix: '±', unit: '', el: document.getElementById('slider-focusTolerance'), valEl: document.getElementById('val-focusTolerance') },
+  { key: 'focusShiftCount', prefix: '', unit: '', el: document.getElementById('slider-focusShiftCount'), valEl: document.getElementById('val-focusShiftCount') },
+  { key: 'hitsToCapture', prefix: '', unit: '', el: document.getElementById('slider-hitsToCapture'), valEl: document.getElementById('val-hitsToCapture') },
+  { key: 'dartSpeed', prefix: '', unit: ' /s', el: document.getElementById('slider-dartSpeed'), valEl: document.getElementById('val-dartSpeed') },
+  { key: 'msgTimerSec', prefix: '', unit: ' s', el: document.getElementById('slider-msgTimerSec'), valEl: document.getElementById('val-msgTimerSec') },
 ];
 
 // ==================== CORE INSTANCES ====================
@@ -146,10 +149,22 @@ let toastTone = '';
 let toastTimer = 0;
 let notifHideTimer = null;
 
+// Screen position snapshot of spirit when "📸 Fånga" is clicked for shrinking Polaroid flight
+let capturedSpiritPos = { x: 0, y: 0 };
+
 function showBannerToast(msg, tone = '', duration = 2.4) {
   toastMessage = msg;
   toastTone = tone;
   toastTimer = duration;
+}
+
+function triggerCameraFlash() {
+  cameraFlashEl.classList.add('flash-now');
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      cameraFlashEl.classList.remove('flash-now');
+    });
+  });
 }
 
 function showJulOsNotification({ icon = '👻', title = 'Swish-anden', body = '' }) {
@@ -162,14 +177,14 @@ function showJulOsNotification({ icon = '👻', title = 'Swish-anden', body = ''
   clearTimeout(notifHideTimer);
   notifHideTimer = setTimeout(() => {
     julosNotif.classList.remove('visible');
-  }, 3100);
+  }, 3200);
 }
 
 const sensors = new SensorController({
   videoEl,
   panTargetEl: canvas,
   onModeChange: ({ mode, reason }) => {
-    const showCam = mode === 'ar' && sensors.hasCamera && game.act === 1;
+    const showCam = mode === 'ar' && sensors.hasCamera && game.act === 1 && game.status === 'playing';
     videoEl.classList.toggle('active', showCam);
     btnMode.textContent = mode === 'ar' ? '📷 AR' : '🛋️ 2D';
     if (game.status === 'playing') {
@@ -198,11 +213,8 @@ const SNOWFLAKES = Array.from({ length: 50 }, () => ({
   phase: Math.random() * Math.PI * 2,
 }));
 
-// ==================== INPUT & VIEWPORT STATE ====================
-let suckHeld = false;
-let suckPointerId = null;
+// ==================== VIEWPORT & PROJECTION ====================
 let preferredStartMode = '2d';
-
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 const FOV_X = 64;
@@ -227,13 +239,13 @@ function getPixelsPerDeg() {
   return viewW / FOV_X;
 }
 
-function projectPoint(yaw, pitch, viewYaw, viewPitch, bobOffsetPx = 0) {
+function projectPoint(yaw, pitch, viewYaw, viewPitch) {
   const dxDeg = shortestAngleDiff(viewYaw, yaw);
   const dyDeg = pitch - viewPitch;
   const ppd = getPixelsPerDeg();
   const x = viewW * 0.5 + dxDeg * ppd;
-  const y = viewH * 0.5 - dyDeg * ppd + bobOffsetPx;
-  const margin = 110;
+  const y = viewH * 0.46 - dyDeg * ppd;
+  const margin = 120;
   const visible =
     Math.abs(dxDeg) < 95 &&
     x >= -margin &&
@@ -261,12 +273,15 @@ setInterval(updateJulOsClock, 15000);
 
 function syncSlidersFromConfig() {
   const cfg = game.getConfig();
-  sensors.setShakeLimitHint(cfg.shakeLimit);
   for (const s of SLIDERS) {
     s.el.value = String(cfg[s.key]);
-    s.valEl.textContent = `${cfg[s.key]}${s.unit}`;
+    s.valEl.textContent = `${s.prefix}${cfg[s.key]}${s.unit}`;
   }
   configFallback.value = JSON.stringify(cfg, null, 2);
+
+  if (mountedAppModule && typeof mountedAppModule.setConfig === 'function') {
+    mountedAppModule.setConfig(cfg);
+  }
 }
 
 function syncMuteButtons() {
@@ -285,13 +300,9 @@ function unmountCurrentApp() {
   julosHome.classList.remove('hidden');
 }
 
-function activateAct2View() {
-  // Shut down 720p camera & motion listeners cleanly so phone stays cool!
+function revealJulOsShell() {
+  // Shut down 720p camera & orientation listeners cleanly so phone stays cool!
   sensors.stopForAct2();
-  suckHeld = false;
-  suckPointerId = null;
-  sound.stopSuckVortex();
-
   unmountCurrentApp();
   julosNetStatus.textContent = '📶 5G';
 
@@ -310,24 +321,49 @@ function mountModularApp(appId, requiredHits) {
   julosHome.classList.add('hidden');
   julosAppWindow.classList.remove('hidden');
 
+  const tagMap = {
+    photos: `Frostsvep + ${requiredHits} glöggpilar`,
+    messages: `Stoppa bus-SMS + ${requiredHits} glöggpilar`,
+    settings: `4 gröna reglage + ${requiredHits} glöggpilar`,
+    swish: 'Sista låsningen!',
+  };
+
   activeAppTitle.textContent = `${mod.icon} ${mod.title}`;
-  activeAppTag.textContent =
-    appId === 'swish'
-      ? 'Sista låsningen!'
-      : `Rensa med ${requiredHits} glöggpilar`;
+  activeAppTag.textContent = tagMap[appId] || 'Mini-uppdrag';
 
   mod.mount(julosAppMount, {
     viewportEl: julosViewport,
     onFireDart: (nx, ny) => triggerJulOsDart(nx, ny),
-    onToggleSound: (isOn) => {
+    onFrostWipe: (progress) => {
       sound.unlock();
-      sound.playToggleClick(isOn);
+      sound.playFrostWipe(progress);
     },
-    onSystemStatusChange: ({ airplane, wifi }) => {
+    onWarningBeep: (urgency) => {
+      sound.unlock();
+      sound.playChatWarningBeep(urgency);
+    },
+    onPrankBlocked: () => {
+      sound.unlock();
+      sound.playChatBlocked();
+    },
+    onCoupledToggle: ({ isCoupled, greenCount }) => {
+      sound.unlock();
+      sound.playCoupledToggleClick(isCoupled, greenCount);
+    },
+    onSabotageBuzz: () => {
+      sound.unlock();
+      sound.playSabotageAlert();
+    },
+    onQuestComplete: (completedAppId) => {
+      game.completeActiveAppQuest(completedAppId);
+    },
+    onSystemStatusChange: ({ airplane, wifi, swishChannel }) => {
       if (airplane) {
         julosNetStatus.textContent = '✈️ Flygplan';
       } else if (!wifi) {
         julosNetStatus.textContent = '📵 Ingen Wi-Fi';
+      } else if (!swishChannel) {
+        julosNetStatus.textContent = '⚠️ Swish AV';
       } else {
         julosNetStatus.textContent = '📶 TomteNet';
       }
@@ -345,14 +381,12 @@ function triggerJulOsDart(normX, normY) {
   }
 }
 
-// ==================== START / RESTART / CONTROLS ====================
+// ==================== START / RESTART / GHOST CAMERA CONTROLS ====================
 async function beginGame(requestedMode) {
   sound.unlock();
   sound.playUiTap();
 
   preferredStartMode = requestedMode;
-  suckHeld = false;
-  suckPointerId = null;
   unmountCurrentApp();
   julosNotif.classList.remove('visible');
 
@@ -364,8 +398,10 @@ async function beginGame(requestedMode) {
   }
 
   sensors.recenter();
-  sensors.setShakeLimitHint(game.getConfig().shakeLimit);
   game.start(sensors.mode);
+
+  sliderCameraFocus.value = String(game.focusValue);
+  focusDialVal.textContent = `${Math.round(game.focusValue)} / 100`;
 
   startScreen.classList.add('hidden');
   victoryScreen.classList.add('hidden');
@@ -374,9 +410,9 @@ async function beginGame(requestedMode) {
   hudAct1.classList.remove('hidden');
 
   if (sensors.mode === 'ar') {
-    showBannerToast('🧭 Vänd dig mot gröna riktningen och smyg lugna steg framåt!', '', 3.4);
+    showBannerToast('📷 Håll den suddiga anden i sökaren och dra fokusreglaget!', '', 3.4);
   } else {
-    showBannerToast('🛋️ Svep mot gröna pilen och tryck 👣 Smyg ett steg!', '', 3.4);
+    showBannerToast('🛋️ Svep så anden ligger i sökaren och dra fokusreglaget!', '', 3.4);
   }
 }
 
@@ -394,14 +430,13 @@ btnRecenter.addEventListener('click', () => {
   sound.unlock();
   sound.playUiTap();
   sensors.recenter();
-  showBannerToast('🧭 Kompassriktningen nollställd!', 'tone-good', 1.8);
+  showBannerToast('🧭 Sökarens mitt nollställd (0°)!', 'tone-good', 1.8);
 });
 
 btnMode.addEventListener('click', async () => {
-  if (game.act !== 1) return;
+  if (game.act !== 1 || game.status !== 'playing') return;
   sound.unlock();
   sound.playUiTap();
-  suckHeld = false;
   if (sensors.mode === 'ar') {
     sensors.start2D('Växlade till 2D-soffläge.');
     preferredStartMode = '2d';
@@ -409,7 +444,7 @@ btnMode.addEventListener('click', async () => {
     const res = await sensors.startAR();
     preferredStartMode = res.mode;
     if (res.mode === 'ar') {
-      showBannerToast('📷 AR-spårning aktiv!', 'tone-good', 2.0);
+      showBannerToast('📷 AR-Spökkamera aktiv!', 'tone-good', 2.0);
     }
   }
 });
@@ -446,72 +481,51 @@ btnSkipAct2.addEventListener('click', () => {
     game.start('2d');
   }
   game.skipToAct2();
+  revealJulOsShell();
   trimPanel.classList.add('hidden');
 });
 
-// Act 1: "👣 Smyg ett steg" fallback button
-btnStep.addEventListener('click', () => {
+// Act 1: One-handed Focus Slider
+sliderCameraFocus.addEventListener('input', () => {
   sound.unlock();
-  const res = game.takeStep(sensors.yaw, sensors.pitch);
-  if (!res.ok && res.reason === 'misaligned') {
-    sound.playUiTap();
-  }
+  const val = Number(sliderCameraFocus.value);
+  game.setFocusValue(val);
+  focusDialVal.textContent = `${Math.round(val)} / 100`;
+  sound.playFocusTone(game.sharpness, game.isInViewfinder);
 });
 
-// Act 1: "🌀 Sug in i mobilen" hold button (~2s)
-function handleSuckDown(e) {
-  e.preventDefault();
+// Act 1: "📸 Fånga" Shutter Button
+btnSnapPhoto.addEventListener('click', () => {
   sound.unlock();
-  if (!game.canSuckInAct1()) {
+  const spPt = projectPoint(game.spirit.yaw, game.spirit.pitch, sensors.yaw, sensors.pitch);
+  capturedSpiritPos = {
+    x: Math.max(60, Math.min(viewW - 60, spPt.x)),
+    y: Math.max(100, Math.min(viewH - 140, spPt.y)),
+  };
+
+  const res = game.snapPhoto();
+  if (!res.ok) {
     sound.playUiTap();
-    showBannerToast(
-      `👣 Smyg närmare först! (${game.distance.toFixed(1)} m — behöver < ${CAPTURE_DISTANCE_M} m)`,
-      'tone-gold',
-      2.2
-    );
-    return;
-  }
-  suckHeld = true;
-  suckPointerId = e.pointerId;
-  try {
-    btnSuck.setPointerCapture(e.pointerId);
-  } catch {
-    // Ignore
-  }
-}
-
-function handleSuckUp(e) {
-  if (suckPointerId !== null && e.pointerId !== undefined && e.pointerId !== suckPointerId) {
-    return;
-  }
-  suckHeld = false;
-  suckPointerId = null;
-}
-
-btnSuck.addEventListener('pointerdown', handleSuckDown);
-btnSuck.addEventListener('pointerup', handleSuckUp);
-btnSuck.addEventListener('pointercancel', handleSuckUp);
-btnSuck.addEventListener('lostpointercapture', () => {
-  suckHeld = false;
-  suckPointerId = null;
-});
-
-// Keyboard shortcuts for desktop testing
-window.addEventListener('keydown', (e) => {
-  if (game.status !== 'playing') return;
-  if (game.act === 1) {
-    if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) {
-      btnStep.click();
-    } else if (e.code === 'Space' && !e.repeat) {
-      e.preventDefault();
-      if (game.canSuckInAct1()) suckHeld = true;
+    if (res.reason === 'not_in_viewfinder') {
+      showBannerToast('🧭 Rikta kamerans sökare mot anden först!', 'tone-gold', 2.2);
+    } else {
+      showBannerToast('🎚️ Dra fokusreglaget tills fokusringen låser grönt!', 'tone-gold', 2.2);
     }
   }
 });
 
-window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') {
-    suckHeld = false;
+// Keyboard shortcuts for desktop testing
+window.addEventListener('keydown', (e) => {
+  if (game.status !== 'playing' || game.act !== 1) return;
+  if (e.code === 'Space' && !e.repeat) {
+    e.preventDefault();
+    btnSnapPhoto.click();
+  } else if (e.code === 'BracketLeft' || e.code === 'KeyQ') {
+    sliderCameraFocus.value = String(Math.max(0, Number(sliderCameraFocus.value) - 3));
+    sliderCameraFocus.dispatchEvent(new Event('input'));
+  } else if (e.code === 'BracketRight' || e.code === 'KeyE') {
+    sliderCameraFocus.value = String(Math.min(100, Number(sliderCameraFocus.value) + 3));
+    sliderCameraFocus.dispatchEvent(new Event('input'));
   }
 });
 
@@ -524,14 +538,12 @@ julosHome.addEventListener('pointerdown', (e) => {
   const nx = (e.clientX - vp.left) / vp.width;
   const ny = (e.clientY - vp.top) / vp.height;
 
-  // Whenever the spirit is loose or dashing on Hemskärm, EVERY tap fires a Glöggpil!
-  if (game.homeSpirit.loose || game.homeSpirit.escapingToAppId) {
+  if (game.homeSpirit.escapingToAppId) {
     e.preventDefault();
     triggerJulOsDart(nx, ny);
     return;
   }
 
-  // If tap landed on empty wallpaper while spirit is inside an app, fire a harmless dart
   const iconBtn = e.target.closest('.app-icon-btn');
   if (!iconBtn) {
     e.preventDefault();
@@ -543,15 +555,9 @@ Object.entries(APP_ICON_ELS).forEach(([appId, refs]) => {
   refs.btn.addEventListener('click', (e) => {
     if (game.act !== 2 || game.activeAppId !== null) return;
 
-    // If spirit is still loose on Home screen, shoot at the icon's coordinates rather than opening empty app
-    if (game.homeSpirit.loose || game.homeSpirit.escapingToAppId) {
-      const vp = julosViewport.getBoundingClientRect();
-      if (vp.width > 0 && vp.height > 0) {
-        const rect = refs.btn.getBoundingClientRect();
-        const nx = (rect.left + rect.width * 0.5 - vp.left) / vp.width;
-        const ny = (rect.top + rect.height * 0.5 - vp.top) / vp.height;
-        triggerJulOsDart(nx, ny);
-      }
+    if (game.homeSpirit.escapingToAppId) {
+      const targetApp = game.apps[game.homeSpirit.escapingToAppId];
+      julosHomePrompt.textContent = `💨 Vänta ett ögonblick — anden dyker in i ${targetApp ? targetApp.name : 'nästa app'}!`;
       return;
     }
 
@@ -565,7 +571,7 @@ Object.entries(APP_ICON_ELS).forEach(([appId, refs]) => {
       julosHomePrompt.textContent = '✅ Den appen är redan rensad & låst!';
     } else if (res.reason === 'locked_swish') {
       sound.playUiTap();
-      julosHomePrompt.textContent = '🔒 Rensa övriga appar & sänk stökigheten till 0 % först!';
+      julosHomePrompt.textContent = '🔒 Rensa Bilder, Meddelanden & Inställningar till 0 % först!';
     } else if (res.reason === 'spirit_elsewhere') {
       sound.playUiTap();
       julosHomePrompt.textContent = '👀 Öppna appen som hoppar med röd notis-bricka!';
@@ -627,10 +633,10 @@ btnCopyConfig.addEventListener('click', async () => {
 
 syncSlidersFromConfig();
 
-// ==================== ACT 1 CANVAS RENDERING ====================
-function draw2DBackground(timeSec, viewYaw, viewPitch, bobPx) {
+// ==================== ACT 1 CANVAS RENDERING ("SPÖKKAMERAN") ====================
+function draw2DBackground(timeSec, viewYaw, viewPitch) {
   const ppd = getPixelsPerDeg();
-  const horizonY = viewH * 0.5 + viewPitch * ppd + bobPx;
+  const horizonY = viewH * 0.46 + viewPitch * ppd;
 
   const skyGrad = ctx.createLinearGradient(0, 0, 0, viewH);
   skyGrad.addColorStop(0, '#040917');
@@ -640,7 +646,7 @@ function draw2DBackground(timeSec, viewYaw, viewPitch, bobPx) {
   ctx.fillRect(0, 0, viewW, viewH);
 
   ctx.save();
-  const auroraY = horizonY - 120;
+  const auroraY = horizonY - 110;
   const auroraGrad = ctx.createRadialGradient(
     viewW * 0.5 + Math.sin(timeSec * 0.35 - viewYaw * 0.04) * 90,
     auroraY,
@@ -657,7 +663,7 @@ function draw2DBackground(timeSec, viewYaw, viewPitch, bobPx) {
   ctx.restore();
 
   for (const star of STARS) {
-    const pt = projectPoint(star.yaw, star.pitch, viewYaw, viewPitch, bobPx);
+    const pt = projectPoint(star.yaw, star.pitch, viewYaw, viewPitch);
     if (!pt.visible || pt.y > horizonY) continue;
     const twinkle = 0.45 + 0.55 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
     ctx.fillStyle = `rgba(226, 232, 240, ${(twinkle * 0.85).toFixed(2)})`;
@@ -675,7 +681,7 @@ function draw2DBackground(timeSec, viewYaw, viewPitch, bobPx) {
     ctx.fillRect(0, horizonY, viewW, viewH - horizonY);
   }
 
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.45)';
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.42)';
   for (const fl of SNOWFLAKES) {
     const sx = ((fl.x * viewW + Math.sin(timeSec + fl.phase) * 14) % viewW + viewW) % viewW;
     const sy = ((fl.y * viewH + timeSec * fl.vy * viewH) % viewH + viewH) % viewH;
@@ -685,45 +691,39 @@ function draw2DBackground(timeSec, viewYaw, viewPitch, bobPx) {
   }
 }
 
-function drawHorizonCompass(viewYaw, viewPitch, isAR, bobPx) {
+function drawHorizonAndSector(viewYaw, viewPitch, isAR, sectorLimit) {
   const ppd = getPixelsPerDeg();
-  const horizonY = viewH * 0.5 + viewPitch * ppd + bobPx;
+  const horizonY = viewH * 0.46 + viewPitch * ppd;
   if (horizonY < -40 || horizonY > viewH + 40) return;
 
   ctx.save();
-  ctx.strokeStyle = isAR ? 'rgba(255, 255, 255, 0.24)' : 'rgba(125, 211, 252, 0.26)';
+  ctx.strokeStyle = isAR ? 'rgba(255, 255, 255, 0.22)' : 'rgba(125, 211, 252, 0.24)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, horizonY);
   ctx.lineTo(viewW, horizonY);
   ctx.stroke();
 
-  ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
-  ctx.textAlign = 'center';
-  for (let deg = 0; deg < 360; deg += 30) {
-    const dx = shortestAngleDiff(viewYaw, deg);
-    if (Math.abs(dx) > FOV_X * 0.65) continue;
-    const x = viewW * 0.5 + dx * ppd;
-    const major = deg % 90 === 0;
-    const tickH = major ? 9 : 5;
-
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
-    ctx.beginPath();
-    ctx.moveTo(x, horizonY - tickH * 0.5);
-    ctx.lineTo(x, horizonY + tickH * 0.5);
-    ctx.stroke();
-
-    if (major) {
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.62)';
-      ctx.fillText(`${deg}°`, x, horizonY + 18);
+  // Subtle sector boundary markers at ±sectorLimit°
+  [-sectorLimit, sectorLimit].forEach((boundDeg) => {
+    const dx = shortestAngleDiff(viewYaw, boundDeg);
+    if (Math.abs(dx) <= FOV_X * 0.65) {
+      const bx = viewW * 0.5 + dx * ppd;
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx, horizonY - 26);
+      ctx.lineTo(bx, horizonY + 26);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
-  }
+  });
   ctx.restore();
 }
 
-function drawParticles3D(viewYaw, viewPitch, particles, bobPx) {
+function drawParticles3D(viewYaw, viewPitch, particles) {
   for (const p of particles) {
-    const pt = projectPoint(p.yaw, p.pitch, viewYaw, viewPitch, bobPx);
+    const pt = projectPoint(p.yaw, p.pitch, viewYaw, viewPitch);
     if (!pt.visible) continue;
     const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
     ctx.globalAlpha = alpha;
@@ -735,24 +735,87 @@ function drawParticles3D(viewYaw, viewPitch, particles, bobPx) {
   ctx.globalAlpha = 1;
 }
 
+/**
+ * Draws Swish-anden with full optical blur / out-of-focus silhouette support.
+ * Uses cross-browser layered bokeh ghost passes + CSS canvas filter (where available)
+ * so out-of-focus looks like a genuinely blurry, softly glowing silhouette on iOS Safari & Chrome,
+ * and snaps razor-sharp at blurAmount === 0!
+ */
 function drawSpiritCharacter(targetCtx, x, y, scale, timeSec, opts = {}) {
   const {
-    isReady = false,
-    isSpooked = false,
+    isLocked = false,
+    isGrinning = false,
+    blurAmount = 0,
     hitFlash = 0,
     spinRad = 0,
     badgeText = '',
   } = opts;
 
-  const palette = isSpooked
-    ? { core: '#ffe4e6', mid: '#fb7185', glow: 'rgba(251, 113, 133, 0.75)' }
-    : isReady
-    ? { core: '#ecfdf5', mid: '#34d399', glow: 'rgba(52, 211, 153, 0.72)' }
+  // Cross-browser optical bokeh silhouette when blurry!
+  if (blurAmount > 0.04) {
+    const spread = blurAmount * 22 * scale;
+    const glowR = (42 + blurAmount * 36) * scale;
+    const bob = Math.sin(timeSec * 3.8) * 5;
+
+    targetCtx.save();
+    targetCtx.translate(x, y + bob);
+
+    // Soft outer glowing silhouette aura
+    const aura = targetCtx.createRadialGradient(0, 0, 4, 0, 0, glowR);
+    aura.addColorStop(0, isGrinning ? 'rgba(251, 191, 36, 0.52)' : 'rgba(56, 189, 248, 0.48)');
+    aura.addColorStop(0.55, 'rgba(56, 189, 248, 0.18)');
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    targetCtx.fillStyle = aura;
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, glowR, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // Multi-pass bokeh ghost silhouettes around center
+    const passes = 6;
+    for (let i = 0; i < passes; i++) {
+      const ang = (i / passes) * Math.PI * 2 + timeSec * 1.4;
+      const ox = Math.cos(ang) * spread;
+      const oy = Math.sin(ang) * spread * 0.85;
+      targetCtx.save();
+      targetCtx.translate(ox, oy);
+      targetCtx.scale(scale * (1 + blurAmount * 0.12), scale * (1 + blurAmount * 0.12));
+      targetCtx.globalAlpha = 0.16 * (1 - blurAmount * 0.25);
+
+      // Soft ghostly silhouette shape + faint red cap hint
+      targetCtx.fillStyle = '#7dd3fc';
+      targetCtx.beginPath();
+      targetCtx.arc(0, 0, 31, 0, Math.PI * 2);
+      targetCtx.fill();
+
+      targetCtx.fillStyle = '#f87171';
+      targetCtx.beginPath();
+      targetCtx.arc(2, -28, 17, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.restore();
+    }
+    targetCtx.restore();
+
+    // Draw sharp details faded proportionally to sharpness (invisible at high blur, emerging near focus!)
+    if (blurAmount > 0.72) {
+      return;
+    }
+  }
+
+  const detailAlpha = blurAmount > 0.04 ? Math.max(0.18, 1 - blurAmount * 1.15) : 1;
+
+  const palette = isGrinning
+    ? { core: '#fef9c3', mid: '#fbbf24', glow: 'rgba(251, 191, 36, 0.72)' }
+    : isLocked
+    ? { core: '#ecfdf5', mid: '#34d399', glow: 'rgba(52, 211, 153, 0.75)' }
     : { core: '#fef9c3', mid: '#38bdf8', glow: 'rgba(56, 189, 248, 0.62)' };
 
   const bob = Math.sin(timeSec * 3.8) * 5;
 
   targetCtx.save();
+  targetCtx.globalAlpha = detailAlpha;
+  if (blurAmount > 0.04 && typeof targetCtx.filter === 'string') {
+    targetCtx.filter = `blur(${(blurAmount * 7).toFixed(1)}px)`;
+  }
   targetCtx.translate(x, y + bob);
   targetCtx.scale(scale, scale);
   targetCtx.rotate(spinRad);
@@ -760,12 +823,12 @@ function drawSpiritCharacter(targetCtx, x, y, scale, timeSec, opts = {}) {
   const r = 30;
 
   // Aura
-  const aura = targetCtx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 2.25);
+  const aura = targetCtx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 2.15);
   aura.addColorStop(0, palette.glow);
   aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
   targetCtx.fillStyle = aura;
   targetCtx.beginPath();
-  targetCtx.arc(0, 0, r * 2.25, 0, Math.PI * 2);
+  targetCtx.arc(0, 0, r * 2.15, 0, Math.PI * 2);
   targetCtx.fill();
 
   // Ghostly body
@@ -788,30 +851,44 @@ function drawSpiritCharacter(targetCtx, x, y, scale, timeSec, opts = {}) {
   targetCtx.arc(0, -2, r * 0.9, 0, Math.PI * 2);
   targetCtx.fill();
 
-  // Eyes
+  // Eyes (mischievous squint when grinning!)
   const eyeY = -4;
   const eyeSpread = 10;
   targetCtx.fillStyle = '#0f172a';
-  targetCtx.beginPath();
-  targetCtx.arc(-eyeSpread, eyeY, isSpooked ? 5.6 : 4.6, 0, Math.PI * 2);
-  targetCtx.arc(eyeSpread, eyeY, isSpooked ? 5.6 : 4.6, 0, Math.PI * 2);
-  targetCtx.fill();
+  if (isGrinning) {
+    targetCtx.strokeStyle = '#0f172a';
+    targetCtx.lineWidth = 2.8;
+    targetCtx.lineCap = 'round';
+    [-eyeSpread, eyeSpread].forEach((ex) => {
+      targetCtx.beginPath();
+      targetCtx.arc(ex, eyeY + 1, 5, Math.PI * 1.1, Math.PI * 1.9);
+      targetCtx.stroke();
+    });
+  } else {
+    targetCtx.beginPath();
+    targetCtx.arc(-eyeSpread, eyeY, 4.6, 0, Math.PI * 2);
+    targetCtx.arc(eyeSpread, eyeY, 4.6, 0, Math.PI * 2);
+    targetCtx.fill();
 
-  targetCtx.fillStyle = '#ffffff';
-  targetCtx.beginPath();
-  targetCtx.arc(-eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
-  targetCtx.arc(eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
-  targetCtx.fill();
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.beginPath();
+    targetCtx.arc(-eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
+    targetCtx.arc(eyeSpread - 1.5, eyeY - 1.5, 1.8, 0, Math.PI * 2);
+    targetCtx.fill();
+  }
 
-  // Mouth
+  // Mouth (wide cheeky grin when focus-shifting!)
   targetCtx.strokeStyle = '#0f172a';
   targetCtx.lineWidth = 2.2;
   targetCtx.lineCap = 'round';
   targetCtx.beginPath();
-  if (isSpooked) {
+  if (isGrinning) {
     targetCtx.fillStyle = '#0f172a';
-    targetCtx.ellipse(0, 8, 5, 6, 0, 0, Math.PI * 2);
+    targetCtx.arc(0, 4, 9.5, 0.08, Math.PI - 0.08);
+    targetCtx.closePath();
     targetCtx.fill();
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.fillRect(-6, 4.5, 12, 3);
   } else {
     targetCtx.arc(0, 4, 6.5, 0.2, Math.PI - 0.2);
     targetCtx.stroke();
@@ -838,98 +915,111 @@ function drawSpiritCharacter(targetCtx, x, y, scale, timeSec, opts = {}) {
   targetCtx.fill();
   targetCtx.restore();
 
-  if (badgeText) {
+  if (typeof targetCtx.filter === 'string') {
+    targetCtx.filter = 'none';
+  }
+  targetCtx.globalAlpha = 1;
+
+  if (badgeText && blurAmount < 0.35) {
     targetCtx.rotate(-spinRad);
-    targetCtx.font = '700 11px -apple-system, BlinkMacSystemFont, sans-serif';
+    targetCtx.font = '800 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
     targetCtx.textAlign = 'center';
-    targetCtx.fillStyle = isReady ? '#6ee7b7' : '#e0f2fe';
+    targetCtx.fillStyle = isGrinning ? '#fde047' : isLocked ? '#6ee7b7' : '#bae6fd';
     targetCtx.fillText(badgeText, 0, -r - 38);
   }
 
   targetCtx.restore();
 }
 
-function drawAct1SuckVortex(timeSec, viewYaw, viewPitch, state, bobPx) {
-  if (state.suckProgress <= 0.01) return;
-
-  const p = state.suckProgress;
-  const spPt = projectPoint(state.spirit.yaw, state.spirit.pitch, viewYaw, viewPitch, bobPx);
-  const sinkX = viewW * 0.5;
-  const sinkY = viewH - 96;
-
-  ctx.save();
-  for (let arm = 0; arm < 3; arm++) {
-    ctx.strokeStyle = arm % 2 === 0 ? 'rgba(52, 211, 153, 0.75)' : 'rgba(56, 189, 248, 0.72)';
-    ctx.lineWidth = 3 + p * 3.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    const steps = 22;
-    for (let i = 0; i <= steps; i++) {
-      const f = i / steps;
-      const bx = spPt.x + (sinkX - spPt.x) * f;
-      const by = spPt.y + (sinkY - spPt.y) * f;
-      const spiralR = (1 - f) * (44 + p * 26);
-      const ang = timeSec * 12 + f * 9 + (arm * Math.PI * 2) / 3;
-      const px = bx + Math.cos(ang) * spiralR;
-      const py = by + Math.sin(ang) * spiralR * 0.55;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-  }
-
-  // Glowing phone intake ring at bottom
-  ctx.strokeStyle = '#34d399';
-  ctx.lineWidth = 3 + p * 3;
-  ctx.beginPath();
-  ctx.ellipse(sinkX, sinkY, 44 + p * 18, 16 + p * 7, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawAct1ReticleAndRadar(timeSec, viewYaw, viewPitch, state) {
+/**
+ * Draws the Ghost Camera optical viewfinder frame, dynamic focus ring,
+ * off-screen guidance arrow, and forward-sector mini-radar.
+ */
+function drawGhostCameraViewfinder(timeSec, viewYaw, viewPitch, state) {
   const cx = viewW * 0.5;
-  const cy = viewH * 0.5;
-  const aligned = state.isFacingSpirit;
+  const cy = viewH * 0.46;
+  const locked = state.isFocusLocked;
+  const inBox = state.isInViewfinder;
+  const grinning = state.spirit.grinTimer > 0;
 
-  // Center reticle (green when aligned with spirit!)
+  const boxHalfW = Math.min(viewW * 0.37, getPixelsPerDeg() * VIEWFINDER_HALF_YAW_DEG);
+  const boxHalfH = Math.min(viewH * 0.23, boxHalfW * 0.92);
+
+  const frameColor = locked
+    ? '#34d399'
+    : grinning
+    ? '#fbbf24'
+    : inBox
+    ? '#38bdf8'
+    : 'rgba(226, 232, 240, 0.52)';
+
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.strokeStyle = aligned ? '#34d399' : 'rgba(226, 232, 240, 0.65)';
-  ctx.lineWidth = aligned ? 2.5 : 1.8;
-  const gap = 9;
-  const arm = 18;
-  ctx.beginPath();
-  ctx.moveTo(-arm, 0); ctx.lineTo(-gap, 0);
-  ctx.moveTo(gap, 0); ctx.lineTo(arm, 0);
-  ctx.moveTo(0, -arm); ctx.lineTo(0, -gap);
-  ctx.moveTo(0, gap); ctx.lineTo(0, arm);
-  ctx.stroke();
 
-  if (aligned) {
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
-    ctx.lineWidth = 2;
+  // Corner L-brackets of camera viewfinder
+  const corner = 24;
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = locked ? 3.5 : 2.4;
+  ctx.lineCap = 'round';
+
+  const corners = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (const [sx, sy] of corners) {
+    const vx = sx * boxHalfW;
+    const vy = sy * boxHalfH;
     ctx.beginPath();
-    ctx.arc(0, 0, 28 + Math.sin(timeSec * 6) * 2, 0, Math.PI * 2);
+    ctx.moveTo(vx - sx * corner, vy);
+    ctx.lineTo(vx, vy);
+    ctx.lineTo(vx, vy - sy * corner);
     ctx.stroke();
   }
+
+  // Dynamic optical focus ring inside viewfinder (contracts & locks solid green at sharpness 1.0!)
+  const ringR = 32 + state.blurAmount * 34 + (locked ? Math.sin(timeSec * 8) * 2 : 0);
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = locked ? 3 : 1.8;
+  if (!locked) {
+    ctx.setLineDash([7, 5]);
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center crosshair ticks
+  ctx.beginPath();
+  ctx.moveTo(-10, 0); ctx.lineTo(-4, 0);
+  ctx.moveTo(4, 0); ctx.lineTo(10, 0);
+  ctx.moveTo(0, -10); ctx.lineTo(0, -4);
+  ctx.moveTo(0, 4); ctx.lineTo(0, 10);
+  ctx.stroke();
+
+  // Top viewfinder status stamp
+  ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = frameColor;
+  const label = locked
+    ? '● AF LÅST · KNIVSKARP!'
+    : grinning
+    ? '😏 SKÄRPEDJUPSKIFTE — FINJUSTERA!'
+    : inBox
+    ? `AF FOKUSERAR · ${Math.round(state.sharpness * 100)}%`
+    : 'SÖKER ANDE I SÖKAREN...';
+  ctx.fillText(label, 0, -boxHalfH - 10);
   ctx.restore();
 
-  // Green off-screen edge arrow pointing toward spirit
-  const spPt = projectPoint(state.spirit.yaw, state.spirit.pitch, viewYaw, viewPitch, 0);
-  const spOnScreen =
-    Math.abs(spPt.dxDeg) < FOV_X * 0.46 &&
-    spPt.x > 28 &&
-    spPt.x < viewW - 28 &&
-    spPt.y > 90 &&
-    spPt.y < viewH - 130;
-
-  if (!spOnScreen) {
-    const ang = Math.atan2(-spPt.dyDeg, spPt.dxDeg);
-    const rx = Math.max(60, viewW * 0.5 - 36);
-    const ry = Math.max(60, (viewH - 280) * 0.5);
-    const ax = viewW * 0.5 + Math.cos(ang) * rx;
-    const ay = 140 + ry + Math.sin(ang) * ry;
+  // Directional arrow when spirit is outside the viewfinder
+  const spPt = projectPoint(state.spirit.yaw, state.spirit.pitch, viewYaw, viewPitch);
+  if (!inBox) {
+    const ang = Math.atan2(-(state.spirit.pitch - viewPitch), spPt.dxDeg);
+    const arrowDistX = Math.min(viewW * 0.42, boxHalfW + 18);
+    const arrowDistY = Math.min(viewH * 0.25, boxHalfH + 18);
+    const ax = cx + Math.cos(ang) * arrowDistX;
+    const ay = cy + Math.sin(ang) * arrowDistY;
     const degAway = Math.round(angularDistance(viewYaw, viewPitch, state.spirit.yaw, state.spirit.pitch));
 
     ctx.save();
@@ -938,12 +1028,12 @@ function drawAct1ReticleAndRadar(timeSec, viewYaw, viewPitch, state) {
     ctx.rotate(ang);
     ctx.fillStyle = '#34d399';
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(-10, -10);
-    ctx.lineTo(-5, 0);
-    ctx.lineTo(-10, 10);
+    ctx.moveTo(15, 0);
+    ctx.lineTo(-9, -9);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-9, 9);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -952,27 +1042,27 @@ function drawAct1ReticleAndRadar(timeSec, viewYaw, viewPitch, state) {
     ctx.font = '700 11px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#a7f3d0';
-    ctx.fillText(`👻 ${degAway}°`, 0, 23);
+    ctx.fillText(`👻 ${degAway}°`, 0, 22);
     ctx.restore();
   }
 
-  // Mini-radar (top right) with green direction cone & spirit distance blip
-  const r = 38;
+  // Forward-sector mini-radar (top right)
+  const r = 34;
   const rcx = viewW - r - 14;
   const rcy = 148 + r;
 
   ctx.save();
   ctx.translate(rcx, rcy);
   ctx.fillStyle = 'rgba(6, 15, 34, 0.76)';
-  ctx.strokeStyle = aligned ? 'rgba(52, 211, 153, 0.7)' : 'rgba(148, 197, 255, 0.35)';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = locked ? 'rgba(52, 211, 153, 0.8)' : 'rgba(148, 197, 255, 0.35)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   const halfFovRad = ((FOV_X * 0.5) * Math.PI) / 180;
-  ctx.fillStyle = aligned ? 'rgba(52, 211, 153, 0.25)' : 'rgba(56, 189, 248, 0.16)';
+  ctx.fillStyle = locked ? 'rgba(52, 211, 153, 0.28)' : 'rgba(56, 189, 248, 0.16)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.arc(0, 0, r - 2, -Math.PI / 2 - halfFovRad, -Math.PI / 2 + halfFovRad);
@@ -981,22 +1071,106 @@ function drawAct1ReticleAndRadar(timeSec, viewYaw, viewPitch, state) {
 
   const relYaw = shortestAngleDiff(viewYaw, state.spirit.yaw);
   const spAng = -Math.PI / 2 + (relYaw * Math.PI) / 180;
-  const distNorm = Math.min(1, state.distance / Math.max(1.5, state.config.startDistance));
-  const spR = 7 + distNorm * (r - 13);
+  const spR = r * 0.62;
 
-  ctx.fillStyle = '#34d399';
-  ctx.shadowColor = '#34d399';
+  ctx.fillStyle = locked ? '#34d399' : '#38bdf8';
+  ctx.shadowColor = locked ? '#34d399' : '#38bdf8';
   ctx.shadowBlur = 8;
   ctx.beginPath();
-  ctx.arc(Math.cos(spAng) * spR, Math.sin(spAng) * spR, 5, 0, Math.PI * 2);
+  ctx.arc(Math.cos(spAng) * spR, Math.sin(spAng) * spR, 4.8, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
 
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+}
+
+/**
+ * Renders the Polaroid photo-frame slamming shut around the captured spirit,
+ * shrinking into a neat photo thumbnail, and diving straight into the Bilder icon on Jul-OS!
+ */
+function drawPhotoCaptureFlight(timeSec, progress) {
+  fxCtx.clearRect(0, 0, viewW, viewH);
+
+  const photosBtn = APP_ICON_ELS.photos.btn;
+  let destX = viewW * 0.3;
+  let destY = viewH * 0.42;
+  if (photosBtn) {
+    const rect = photosBtn.getBoundingClientRect();
+    if (rect.width > 0) {
+      destX = rect.left + rect.width * 0.5;
+      destY = rect.top + rect.height * 0.5;
+    }
+  }
+
+  const startX = capturedSpiritPos.x || viewW * 0.5;
+  const startY = capturedSpiritPos.y || viewH * 0.46;
+
+  // Phase 1 (0..0.28): Polaroid frame snaps shut around the sharp spirit
+  // Phase 2 (0.28..1.0): Frame shrinks into thumbnail & arcs straight into Bilder icon!
+  const flyT = progress <= 0.28 ? 0 : (progress - 0.28) / 0.72;
+  const ease = 1 - Math.pow(1 - flyT, 3);
+
+  const curX = startX + (destX - startX) * ease;
+  const curY = startY + (destY - startY) * ease - Math.sin(flyT * Math.PI) * 55;
+  const frameScale = progress <= 0.28
+    ? 1.18 - (progress / 0.28) * 0.18
+    : 1.0 - ease * 0.72;
+  const tiltRad = -0.1 * Math.sin(flyT * Math.PI);
+
+  // Sparkling flight trail behind shrinking photo
+  if (flyT > 0.02) {
+    fxCtx.save();
+    const grad = fxCtx.createLinearGradient(startX, startY, curX, curY);
+    grad.addColorStop(0, 'rgba(52, 211, 153, 0)');
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0.75)');
+    fxCtx.strokeStyle = grad;
+    fxCtx.lineWidth = 6 * (1 - flyT * 0.6);
+    fxCtx.lineCap = 'round';
+    fxCtx.beginPath();
+    fxCtx.moveTo(startX, startY);
+    fxCtx.quadraticCurveTo((startX + curX) * 0.5, Math.min(startY, curY) - 45, curX, curY);
+    fxCtx.stroke();
+    fxCtx.restore();
+  }
+
+  // Draw crisp Polaroid photo card with captured sharp Swish-ande inside
+  fxCtx.save();
+  fxCtx.translate(curX, curY);
+  fxCtx.rotate(tiltRad);
+  fxCtx.scale(frameScale, frameScale);
+
+  const cardW = 148;
+  const cardH = 172;
+  fxCtx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  fxCtx.shadowBlur = 24;
+  fxCtx.fillStyle = '#f8fafc';
+  fxCtx.beginPath();
+  fxCtx.roundRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 12);
+  fxCtx.fill();
+  fxCtx.shadowBlur = 0;
+
+  // Inner dark night photo frame
+  fxCtx.fillStyle = '#0b1c36';
+  fxCtx.beginPath();
+  fxCtx.roundRect(-cardW * 0.5 + 10, -cardH * 0.5 + 10, cardW - 20, cardH - 42, 7);
+  fxCtx.fill();
+
+  // Sharp captured spirit inside the photo!
+  drawSpiritCharacter(fxCtx, 0, -6, 0.86, timeSec, {
+    isLocked: true,
+    blurAmount: 0,
+  });
+
+  // Polaroid caption strip
+  fxCtx.fillStyle = '#0f172a';
+  fxCtx.font = '800 12px -apple-system, BlinkMacSystemFont, sans-serif';
+  fxCtx.textAlign = 'center';
+  fxCtx.fillText('📸 SPÖKFOTO!', 0, cardH * 0.5 - 12);
+  fxCtx.restore();
 }
 
 // ==================== ACT 2 FX CANVAS RENDERING ====================
@@ -1027,18 +1201,18 @@ function drawAct2Fx(timeSec, state) {
     fxCtx.restore();
   }
 
-  // 2. Loose or escaping Swish-ande on Jul-OS Home screen
+  // 2. Playful scampering Swish-ande darting across Home screen between apps
   if (state.activeAppId === null && state.homeSpirit.visible) {
     const hs = state.homeSpirit;
     const sx = toPxX(hs.x);
     const sy = toPxY(hs.y);
-    const scale = hs.escapingToAppId ? 0.72 : 0.88;
-    drawSpiritCharacter(fxCtx, sx, sy, scale, timeSec, {
-      isReady: false,
-      isSpooked: false,
+    drawSpiritCharacter(fxCtx, sx, sy, 0.78, timeSec, {
+      isLocked: false,
+      isGrinning: true,
+      blurAmount: 0,
       hitFlash: hs.hitFlash,
-      spinRad: hs.escapingToAppId ? timeSec * 10 : Math.sin(timeSec * 4) * 0.14,
-      badgeText: hs.escapingToAppId ? '' : 'TRÄFFA MIG!',
+      spinRad: Math.sin(timeSec * 12) * 0.22,
+      badgeText: 'HEHE! 💨',
     });
   }
 
@@ -1099,59 +1273,53 @@ function drawAct2Fx(timeSec, state) {
 // ==================== HUD & DEBUG SYNC ====================
 function updateAct1Hud(state, dt) {
   hudTimer.textContent = formatTime(state.stats.elapsedSec);
-  distanceStepsLbl.textContent = `👣 Steg: ${state.stats.stepsAct1}`;
 
-  const distStr = `${state.distance.toFixed(2)} m`;
-  distanceVal.textContent = state.canSuck ? `🌀 ${distStr} (FÅNGA!)` : `${distStr} kvar`;
-  distanceVal.classList.toggle('in-range', state.canSuck);
+  const sharpPct = Math.round(state.sharpness * 100);
+  sharpnessStatusLbl.textContent = state.isInViewfinder
+    ? '🎯 Anden i sökaren'
+    : '🧭 Rikta sökaren mot anden';
 
-  const startD = Math.max(1.2, state.config.startDistance);
-  const progressPct = Math.round(
-    Math.max(0, Math.min(1, (startD - state.distance) / (startD - CAPTURE_DISTANCE_M * 0.85))) * 100
-  );
-  distanceFill.style.width = `${progressPct}%`;
-
-  // Show manual step button in 2D couch mode or when motion sensor is missing/denied
-  const showManualStep = sensors.needsManualStepButton();
-  btnStep.classList.toggle('hidden', !showManualStep);
-  btnStepSub.textContent = state.isFacingSpirit
-    ? '✅ Grön riktning — ta ett steg!'
-    : '🧭 Vänd mot grön pil först';
-
-  // Suction button state
-  btnSuck.classList.toggle('ready', state.canSuck && !state.isSucking);
-  btnSuck.classList.toggle('sucking', state.isSucking);
-  suckProgressFill.style.width = `${Math.round(state.suckProgress * 100)}%`;
-
-  if (state.isSucking) {
-    btnSuckLabel.textContent = `🌀 Suger in... ${Math.round(state.suckProgress * 100)}%`;
-    btnSuckSub.textContent = 'Släpp inte!';
-  } else if (state.canSuck) {
-    btnSuckLabel.textContent = '🌀 Sug in i mobilen';
-    btnSuckSub.textContent = `Håll inne ~${state.config.suckDuration} s!`;
+  if (state.isFocusLocked) {
+    sharpnessVal.textContent = '🟢 LÅST (100%)';
+    sharpnessVal.classList.add('locked');
+    sharpnessFill.classList.add('locked');
+    sharpnessFill.style.width = '100%';
   } else {
-    btnSuckLabel.textContent = '🌀 Sug in i mobilen';
-    btnSuckSub.textContent = `Kom under ${CAPTURE_DISTANCE_M} m först`;
+    sharpnessVal.textContent = state.blurAmount > 0.45 ? `Suddig (${sharpPct}%)` : `Skärpa ${sharpPct}%`;
+    sharpnessVal.classList.remove('locked');
+    sharpnessFill.classList.remove('locked');
+    sharpnessFill.style.width = `${Math.max(8, sharpPct)}%`;
   }
 
-  // Banner guidance
+  focusSliderCard.classList.toggle('locked', state.isFocusLocked);
+  btnSnapPhoto.classList.toggle('ready', state.canSnap);
+
+  if (state.canSnap) {
+    btnSnapLabel.textContent = '📸 Fånga';
+    btnSnapSub.textContent = 'Skärpan är låst — tryck för att ta kort!';
+  } else if (!state.isInViewfinder) {
+    btnSnapLabel.textContent = '📸 Fånga';
+    btnSnapSub.textContent = 'Håll anden inom sökaren först';
+  } else {
+    btnSnapLabel.textContent = '📸 Fånga';
+    btnSnapSub.textContent = 'Dra fokusreglaget tills ringen blir grön';
+  }
+
   if (toastTimer > 0) {
     toastTimer = Math.max(0, toastTimer - dt);
     statusBanner.textContent = toastMessage;
     statusBanner.className = toastTone;
-  } else if (state.isSucking) {
-    statusBanner.textContent = '🌀 Håll kvar! Virveln drar in Swish-anden i mobilen...';
+  } else if (state.isFocusLocked) {
+    statusBanner.textContent = '🟢 Knivskarp! Tryck på "📸 Fånga" nu!';
     statusBanner.className = 'tone-good';
-  } else if (state.canSuck) {
-    statusBanner.textContent = '🌀 Tillräckligt nära (< 0.8 m)! Håll inne "Sug in i mobilen"!';
-    statusBanner.className = 'tone-good';
-  } else if (state.isFacingSpirit) {
-    statusBanner.textContent = showManualStep
-      ? '✅ Rätt riktning! Tryck "👣 Smyg ett steg" i lugn takt.'
-      : '✅ Rätt riktning! Smyg lugna steg framåt mot anden.';
-    statusBanner.className = 'tone-good';
+  } else if (state.spirit.grinTimer > 0) {
+    statusBanner.textContent = '😏 Hehe! Anden skiftade skärpedjup — finjustera fokusreglaget!';
+    statusBanner.className = 'tone-gold';
+  } else if (state.isInViewfinder) {
+    statusBanner.textContent = '🎚️ Bra! Dra fokusreglaget tills oskärpan försvinner!';
+    statusBanner.className = '';
   } else {
-    statusBanner.textContent = '🧭 Vänd dig mot gröna pilen på skärmen/radarn!';
+    statusBanner.textContent = '🧭 Följ gröna pilen så den suddiga anden hamnar i sökaren!';
     statusBanner.className = '';
   }
 }
@@ -1162,7 +1330,6 @@ function updateAct2Hud(state) {
   julosRowdyPct.classList.toggle('zero', state.rowdiness === 0);
   julosRowdyFill.style.width = `${state.rowdiness}%`;
 
-  // Sync the 4 app icons on Hemskärm
   Object.entries(APP_ICON_ELS).forEach(([id, refs]) => {
     const app = state.apps[id];
     if (!app) return;
@@ -1189,49 +1356,49 @@ function updateAct2Hud(state) {
     }
   });
 
-  // Home screen prompt copy
   if (state.activeAppId === null) {
-    if (state.homeSpirit.loose) {
-      julosHomePrompt.textContent = '🍷 Tryck på anden för att skjuta en glöggpil!';
-    } else if (state.homeSpirit.escapingToAppId) {
+    if (state.homeSpirit.escapingToAppId) {
       const targetApp = state.apps[state.homeSpirit.escapingToAppId];
-      julosHomePrompt.textContent = `💨 Anden smiter in i ${targetApp ? targetApp.name : 'nästa app'}...`;
+      julosHomePrompt.textContent = `💨 Anden pilar över hemskärmen in i ${targetApp ? targetApp.name : 'nästa app'}...`;
     } else {
       const haunted = Object.values(state.apps).find((a) => a.hasSpirit && !a.cleared);
       if (haunted) {
         julosHomePrompt.textContent =
           haunted.id === 'swish'
-            ? '💚 Swish är upplåst! Tryck på Swish för finalen!'
+            ? '💚 Swish är upplåst! Öppna Swish för finalen!'
             : `🔴 Anden gömmer sig i ${haunted.name} — öppna appen!`;
       }
     }
   }
 
-  // Dock status copy
   julosDockTitle.textContent =
     state.dartCooldown > 0.03 ? '🍷 Laddar glöggpil...' : '🍷 Glöggpilar redo';
   julosDockSub.textContent =
-    state.activeAppId === 'swish'
-      ? 'Sätt sista låsningen i Swish-ringen!'
+    state.activeAppId === 'photos'
+      ? 'Svep bort frostfläck & skjut fotot!'
+      : state.activeAppId === 'messages'
+      ? 'Stoppa bus-SMS:et & skjut anden!'
       : state.activeAppId === 'settings'
-      ? 'Slå tillbaka reglagen & skjut anden!'
-      : 'Tryck på anden/målet för att skjuta!';
+      ? 'Få alla 4 reglage gröna & skjut anden!'
+      : state.activeAppId === 'swish'
+      ? 'Sätt sista träffen i Swish-ringen!'
+      : 'Öppna den hoppande appen!';
 }
 
 function updateTrimDebug(state) {
   if (trimPanel.classList.contains('hidden')) return;
   const dbg = sensors.getDebugInfo();
   dbgMode.textContent =
-    state.act === 2
+    state.act === 2 || state.status === 'photo_transition'
       ? `${state.stats.modeLabel} (Kamera av)`
       : dbg.mode.toUpperCase() + (dbg.hasCamera ? ' (720p)' : '');
-  dbgSensors.textContent = `${dbg.hasGyro ? 'Ja' : 'Nej'} / ${dbg.hasMotion ? 'Ja' : 'Nej'}`;
+  dbgSensors.textContent = dbg.hasGyro ? 'Ja (1€)' : 'Nej (2D-svep)';
   dbgAngles.textContent = `${dbg.yaw.toFixed(1)}° / ${dbg.pitch.toFixed(1)}°`;
   dbgAct.textContent =
     state.act === 1
-      ? `Akt 1 (${state.distance.toFixed(2)} m)`
+      ? `Akt 1 (${state.isFocusLocked ? 'GRÖNT LÅS' : 'Söker'})`
       : `Akt 2 (${state.activeAppId || 'hem'} · ${state.rowdiness}%)`;
-  dbgAccel.textContent = `${dbg.linearAccel.toFixed(1)} m/s² (topp ${dbg.peakAccel.toFixed(1)}) · ${state.stats.stepsAct1} steg`;
+  dbgFocus.textContent = `${Math.round(state.focusValue)} / mål ${Math.round(state.targetFocus)} (skiften kvar: ${state.focusShiftsLeft})`;
 }
 
 function showVictoryScreen(stats) {
@@ -1241,8 +1408,9 @@ function showVictoryScreen(stats) {
   victoryScreen.classList.remove('hidden');
 
   statTime.textContent = formatTime(stats.elapsedSec);
-  statSteps.textContent = String(stats.stepsAct1);
+  statPhotoTime.textContent = stats.photoSkipped ? 'Hoppade' : formatTime(stats.photoTimeSec);
   statHits.textContent = String(stats.dartHits);
+  statQuests.textContent = `${stats.questsCleared} / ${stats.totalQuests}`;
   statMode.textContent = stats.modeLabel;
 }
 
@@ -1255,7 +1423,6 @@ function frame(ts) {
   const timeSec = ts / 1000;
 
   sensors.update(dt);
-  const motion = sensors.consumeMotionFrame();
 
   if (mountedAppModule && game.act === 2 && game.activeAppId === mountedAppModule.id) {
     mountedAppModule.update(dt, timeSec);
@@ -1265,9 +1432,6 @@ function frame(ts) {
     aimYaw: sensors.yaw,
     aimPitch: sensors.pitch,
     angularSpeed: sensors.angularSpeed,
-    maxAccel: motion.maxAccel,
-    steps: motion.steps,
-    suckActive: suckHeld,
     resolveAppDart: (nx, ny, appId) => {
       if (mountedAppModule && mountedAppModule.id === appId) {
         return mountedAppModule.onDartImpact(nx, ny);
@@ -1280,30 +1444,25 @@ function frame(ts) {
 
   // Process game events
   for (const ev of events) {
-    if (ev.type === 'step_taken') {
-      const closeness = 1 - Math.min(1, ev.distance / Math.max(1.5, state.config.startDistance));
-      sound.playFootstep(closeness);
-      if (ev.readyToSuck) {
-        showBannerToast('🌀 Under 0.8 m! Håll inne "Sug in i mobilen"!', 'tone-good', 2.6);
-      }
-    } else if (ev.type === 'step_misaligned') {
-      showBannerToast(`🧭 Vänd dig mot gröna pilen (${ev.degAway}°) innan du smyger fram!`, 'tone-gold', 2.2);
-    } else if (ev.type === 'spirit_spooked') {
-      suckHeld = false;
-      sound.playSpiritSpooked();
-      showBannerToast(`😱 Skakigt! Anden skrämdes och backade till ${ev.distance.toFixed(1)} m!`, 'tone-warn', 2.8);
+    if (ev.type === 'focus_shifted') {
+      sound.playFocusShift();
+      showBannerToast('😏 Hehe! Anden skiftade skärpedjup — finjustera fokusreglaget!', 'tone-gold', 2.6);
+    } else if (ev.type === 'focus_locked') {
+      sound.playCameraLock();
+    } else if (ev.type === 'photo_snapped') {
+      // Camera flash + shutter click -> cleanly shut off camera stream & reveal Jul-OS for photo dive!
+      triggerCameraFlash();
+      sound.playCameraShutter();
+      revealJulOsShell();
+      setTimeout(() => sound.playPhotoSwishToOs(), 130);
     } else if (ev.type === 'entered_act2') {
-      sound.playSuckComplete();
-      activateAct2View();
+      revealJulOsShell();
     } else if (ev.type === 'os_notification') {
       showJulOsNotification(ev);
     } else if (ev.type === 'app_opened') {
       mountModularApp(ev.appId, ev.requiredHits);
     } else if (ev.type === 'dart_hit') {
       sound.playDartHit();
-      if (ev.triggeredSabotage) {
-        setTimeout(() => sound.playSabotageAlert(), 160);
-      }
     } else if (ev.type === 'dart_blocked') {
       sound.playSabotageAlert();
     } else if (ev.type === 'dart_swoosh') {
@@ -1314,7 +1473,7 @@ function frame(ts) {
         if (game.act === 2 && game.activeAppId === null) {
           unmountCurrentApp();
         }
-      }, 460);
+      }, 420);
     } else if (ev.type === 'swish_capture_started') {
       sound.playSwishVictory();
     } else if (ev.type === 'victory') {
@@ -1322,47 +1481,42 @@ function frame(ts) {
     }
   }
 
-  // Continuous Act 1 audio (stealth approach pulse + suction vortex)
-  if (state.status === 'playing' && state.act === 1) {
-    sound.setSuckVortexState(state.isSucking, state.suckProgress, dt);
-    const closeness = 1 - Math.min(1, state.distance / Math.max(1.5, state.config.startDistance));
-    sound.updateStealthPulse(dt, closeness, state.isFacingSpirit, !state.isSucking);
-  } else {
-    sound.stopSuckVortex();
-  }
-
-  // Render Act 1 or Act 2
-  if (state.act === 1) {
+  // Render current act / transition
+  if (state.status === 'photo_transition') {
+    updateAct2Hud(state);
+    drawPhotoCaptureFlight(timeSec, state.photoTransitionProgress);
+  } else if (state.act === 1) {
     fxCtx.clearRect(0, 0, viewW, viewH);
     ctx.clearRect(0, 0, viewW, viewH);
 
-    const bobPx = Math.sin(state.stepBob * Math.PI) * 7;
-
     ctx.save();
     if (state.screenShake > 0.01) {
-      const mag = state.screenShake * 11;
+      const mag = state.screenShake * 10;
       ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
     }
 
     const isAR = sensors.mode === 'ar' && sensors.hasCamera;
     if (!isAR) {
-      draw2DBackground(timeSec, sensors.yaw, sensors.pitch, bobPx);
+      draw2DBackground(timeSec, sensors.yaw, sensors.pitch);
     }
 
-    drawHorizonCompass(sensors.yaw, sensors.pitch, isAR, bobPx);
-    drawParticles3D(sensors.yaw, sensors.pitch, state.particles3D, bobPx);
+    drawHorizonAndSector(sensors.yaw, sensors.pitch, isAR, state.config.sectorLimit);
+    drawParticles3D(sensors.yaw, sensors.pitch, state.particles3D);
 
     if (state.status === 'playing') {
-      drawAct1SuckVortex(timeSec, sensors.yaw, sensors.pitch, state, bobPx);
-
-      const spPt = projectPoint(state.spirit.yaw, state.spirit.pitch, sensors.yaw, sensors.pitch, bobPx);
+      const spPt = projectPoint(state.spirit.yaw, state.spirit.pitch, sensors.yaw, sensors.pitch);
       if (spPt.visible) {
+        const badge = state.isFocusLocked
+          ? '📸 FÅNGA NU!'
+          : state.spirit.grinTimer > 0
+          ? '😏 HEHE! NY SKÄRPA!'
+          : '';
         drawSpiritCharacter(ctx, spPt.x, spPt.y, state.spirit.scale, timeSec, {
-          isReady: state.canSuck,
-          isSpooked: state.spirit.spookTimer > 0,
+          isLocked: state.isFocusLocked,
+          isGrinning: state.spirit.grinTimer > 0,
+          blurAmount: state.blurAmount,
           hitFlash: state.spirit.hitFlash,
-          spinRad: state.isSucking ? timeSec * (8 + state.suckProgress * 16) : 0,
-          badgeText: state.canSuck ? '🌀 SUG IN NU!' : `📏 ${state.distance.toFixed(1)} m`,
+          badgeText: badge,
         });
       }
     }
@@ -1370,11 +1524,11 @@ function frame(ts) {
     ctx.restore();
 
     if (state.status === 'playing') {
-      drawAct1ReticleAndRadar(timeSec, sensors.yaw, sensors.pitch, state);
+      drawGhostCameraViewfinder(timeSec, sensors.yaw, sensors.pitch, state);
       updateAct1Hud(state, dt);
     }
   } else {
-    // Act 2: apply subtle punchy screenShake to Jul-OS shell
+    // Act 2: subtle screenShake on Jul-OS shell
     if (state.screenShake > 0.01) {
       const mag = state.screenShake * 8;
       const sx = ((Math.random() - 0.5) * mag * 2).toFixed(1);
