@@ -96,14 +96,25 @@ const tapAt = (app, x, y) => click(canvas(app), 'pointerdown', { clientX: x * W,
 const finish = (h) => { h.app.destroy(); h.stage.innerHTML = ''; };
 
 // ---------------------------------------------------------------- Spotify
-await test('Spotify: mount, tilt, drift, vinst, omstart', async () => {
+await test('Spotify: mount, tilt, ande-störning försök 1, vinst, omstart', async () => {
   const h = await open('spotify');
   const { gyroToTilt } = h.mod;
   assert(gyroToTilt(2.5) === 0 && gyroToTilt(-3) === 0, 'dödzon ±3°');
   assert(gyroToTilt(20) > 0 && gyroToTilt(-20) < 0, 'gyro-tecken');
   window.dispatchEvent(Object.assign(new window.Event('deviceorientation'), { gamma: 15 }));
   tapAt(h.app, 0.5, 0.5);
-  pump(5);
+  // verifiera att Swish-anden dyker upp och stör redan på försök 1 (~2,7 s)
+  let sawSpirit = false, sawShove = false;
+  for (let i = 0; i < 320 && h.app.getState().status === 'play'; i++) {
+    const s = h.app.getState();
+    const err = s.zone - s.n;
+    h.app.dispatch({ type: 'tilt', v: Math.max(-1, Math.min(1, err * 2.2 - s.v * 1.1)) });
+    pump(1, 16);
+    if (s.spirit > 0) sawSpirit = true;
+    if (s.spShoved) sawShove = true;
+    if (sawSpirit && sawShove) break;
+  }
+  assert(sawSpirit && sawShove, 'Swish-anden stör på försök 1');
   // vinst: PD-styrning mot zonen
   let n = 0;
   while (h.app.getState().status === 'play' && n++ < 6000) {
@@ -130,28 +141,78 @@ await test('Spotify: mount, tilt, drift, vinst, omstart', async () => {
   finish(l);
 });
 
-// ---------------------------------------------------------------- Instagram
-await test('Instagram: start, timer-tick, träff äkta, träff decoy, vinst, omstart', async () => {
+// ---------------------------------------------------------------- Jul-OS -> Instagram kedjetest + CSS/DOM
+await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-andar, vinst, omstart', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
+  for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-chat', '.ig-hearts', '.ig-fx', '.ig-frost']) {
+    const line = css.split('\n').find((l) => l.includes(sel) && l.includes('{'));
+    assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
+  }
+
+  const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
+  const stage = document.getElementById('stage');
+  let finished = false;
+  // 1) Startläge: Spotify aktiv, Instagram låst
+  const os0 = mountOS({ audio, stage }, { onFinished: () => { finished = true; } });
+  const icons0 = stage.querySelectorAll('.os .icon');
+  assert(icons0.length === 5, '5 Jul-OS-ikoner');
+  assert(icons0[1].classList.contains('locked'), 'Instagram är låst innan Spotify är klar');
+  click(icons0[0]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert(stage.querySelector('.app'), 'Spotify monterad via Jul-OS ikon-klick');
+  os0.destroy();
+  stage.innerHTML = '';
+
+  // 2) Instagram upplåst (index 1): klick på Instagram-ikonen -> montera -> spela -> vinn -> Candy Crush låses upp
+  const os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 1 });
+  const icons = stage.querySelectorAll('.os .icon');
+  assert(!icons[1].classList.contains('locked') && icons[2].classList.contains('locked'), 'Instagram upplåst och Candy Crush låst');
+  click(icons[1]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert(stage.querySelector('.ig-stage'), 'Instagram monterad via Jul-OS ikon-klick');
+  assert(stage.querySelector('.os.zoom-in'), 'Jul-OS zoom-in aktiv utan att blockera');
+  let osGuard = 0;
+  while (stage.querySelector('.ig-stage') && osGuard++ < 40) {
+    pump(1);
+    const realBtn = stage.querySelector('.ig-actor.real');
+    if (realBtn) click(realBtn, 'pointerdown');
+    pump(1);
+  }
+  await settle();
+  assert(!stage.querySelector('.ig-stage'), 'Instagram avmonterad efter vinst');
+  assert(!icons[2].classList.contains('locked'), 'Candy Crush upplåst efter Instagram-vinst');
+  os.destroy();
+  stage.innerHTML = '';
+
+  // Montera Instagram och verifiera GPU-accelererad DOM-scen
   const h = await open('instagram');
   const { app } = h;
   assert(app.getState().status === 'play' && app.getState().hits === 0, 'startläge');
-  assert(canvas(app) && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat'), 'Live-UI i DOM');
+  assert(app.el.querySelector('.ig-stage') && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat'), 'Live-UI i DOM');
+  const actors = app.el.querySelectorAll('.ig-actor');
+  assert(actors.length >= 3, 'spawnade DOM-andar (äkta + decoys)');
+  assert(app.el.querySelector('.ig-actor.real img')?.getAttribute('src')?.includes('swish-spirit.webp'), 'äkta ande använder swish-spirit.webp');
+  assert(app.el.querySelector('.ig-actor.decoy img')?.getAttribute('src')?.includes('instagram-decoy.webp'), 'decoy använder instagram-decoy.webp');
   const t0 = app.getState().time;
   pump(30);
   assert(app.getState().time < t0, 'timer tickar ner');
-  // träff på decoy -> frost + straff
-  const d = app.getState().clones[0];
-  tapAt(app, d.x, d.y);
+  // pointerdown på decoy -> frost + straff
+  const decoyBtn = app.el.querySelector('.ig-actor.decoy');
+  click(decoyBtn, 'pointerdown');
   pump(1);
   assert(app.getState().shadow > 0 && app.getState().pen === 15, 'decoy ger frost + straff');
+  assert(!app.el.querySelector('.ig-frost').hidden, 'frost-vignett visas');
   pump(100); // frost tonar bort (1,5 s)
-  // träff på äkta ande 5 gånger
+  // pointerdown på äkta ande 5 gånger
   let guard = 0;
   while (app.getState().status === 'play' && guard++ < 50) {
     pump(1);
     const s = app.getState();
     if (s.shadow > 0) { pump(10); continue; }
-    tapAt(app, s.real.x, s.real.y);
+    const realBtn = app.el.querySelector('.ig-actor.real');
+    assert(realBtn, 'äkta DOM-ande finns');
+    click(realBtn, 'pointerdown');
     pump(1);
   }
   assert(app.getState().status === 'win' && app.getState().hits === 5, 'vinst efter 5 träffar');
@@ -178,6 +239,7 @@ await test('Instagram: start, timer-tick, träff äkta, träff decoy, vinst, oms
   pump(3);
   assert(l.app.getState().help === true, 'Nisse-hjälp aktiv');
   finish(l);
+  assert(!finished, 'os inte klar i förtid');
 });
 
 // ---------------------------------------------------------------- Candy Crush

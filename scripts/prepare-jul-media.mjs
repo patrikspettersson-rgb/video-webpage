@@ -3,7 +3,7 @@
  * scripts/prepare-jul-media.mjs  (ORDER #005, Del A)
  *
  * 1. Hämtar råfiler från Drive (Simon & Mathilda) till gitignorerade .tmp-drive/
- * 2. Extraherar ljud 0:04–0:45 ur videon -> jul/assets/memories-audio.mp3
+ * 2. (ORDER #007: memories-audio.mp3 används inte längre — endast xmas-calm/xmas-chase.)
  * 3. Konverterar foton -> WebP (max 1200px, q82, EXIF-orientering)
  * 4. Genererar jul/recipients/<slug>/config.json (3 lyktor) — skriver INTE över befintlig config
  *    (använd --force-config för att skriva om).
@@ -64,7 +64,7 @@ const ASSETS_FOLDER = '1PZYceodPmW3dbzL-wv4QPMPw7Rxq87PQ';
 const IMG = (src, dest, max, quality, extra = {}) => ({ src, dest, max, quality, extra });
 const IMAGES = [
   IMG('narnia-gate.jpg', 'narnia-gate.webp', 1440, 84), IMG('narnia-forest.jpg', 'narnia-forest.webp', 1440, 84),
-  IMG('narnia-lamp.png', 'narnia-lamp.webp', 1440, 84), IMG('greeting-card.jpg', 'greeting-card.webp', 1440, 84),
+  IMG('narnia-glade-lamp.jpg', 'narnia-glade-lamp.webp', 1440, 84), IMG('greeting-card.jpg', 'greeting-card.webp', 1440, 84),
   IMG('julos-wallpaper.jpg', 'julos-wallpaper.webp', 1440, 84), IMG('spotify-bg.jpg', 'spotify-bg.webp', 1440, 84),
   IMG('instagram-bg.jpg', 'instagram-bg.webp', 1440, 84), IMG('candy-bg.jpg', 'candy-bg.webp', 1440, 84),
   IMG('settings-bg.jpg', 'settings-bg.webp', 1440, 84),
@@ -81,27 +81,30 @@ async function prepareAssets() {
   fs.mkdirSync(raw, { recursive: true });
   const out = path.join(JUL, 'assets');
   const byName = new Map(listFolder(ASSETS_FOLDER).map((f) => [f.name || f.Name, f.id || f.ID]));
-  for (const n of [...IMAGES.map((i) => i.src), ...AUDIO]) {
+  const FORCE = process.argv.includes('--force-assets');
+  const todo = IMAGES.filter((i) => FORCE || !fs.existsSync(path.join(out, i.dest)));
+  const audioTodo = AUDIO.filter((n) => FORCE || !fs.existsSync(path.join(out, n)));
+  for (const n of [...todo.map((i) => i.src), ...audioTodo]) {
     const dest = path.join(raw, n);
     if (fs.existsSync(dest)) continue;
     if (!byName.has(n)) throw new Error(`Saknas i Drive: ${n}`);
     console.log(`  ↓ assets/${n}`);
     gdrive('readonly', 'download', byName.get(n), '--out', dest);
   }
-  for (const i of IMAGES) {
+  for (const i of todo) {
     await sharp(path.join(raw, i.src))
       .resize({ width: i.max, height: i.max, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: i.quality, ...i.extra })
       .toFile(path.join(out, i.dest));
   }
-  console.log(`✔ ${IMAGES.length} WebP`);
-  for (const n of AUDIO) {
+  console.log(`✔ ${todo.length} WebP (befintliga hoppas över; --force-assets skriver om alla)`);
+  for (const n of audioTodo) {
     // 128 kbps, loudnorm, mjuk in-/uttoning, max 90 s
     execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', path.join(raw, n), '-vn', '-ac', '2', '-t', '90',
       '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.5,areverse,afade=t=in:st=0:d=0.8,areverse',
       '-b:a', '128k', path.join(out, n)]);
   }
-  console.log('✔ xmas-calm.mp3, xmas-chase.mp3');
+  console.log(`✔ ${audioTodo.length} mp3`);
 }
 
 async function main() {
@@ -113,15 +116,6 @@ async function main() {
     dirs[slug] = fetchFolder(slug, r);
   }
 
-  // Ljud 0:04–0:45 (41 s)
-  const video = path.join(dirs.simon, '20241129_222120.mp4');
-  const audioOut = path.join(JUL, 'assets', 'memories-audio.mp3');
-  execFileSync(ffmpeg, [
-    '-y', '-v', 'error', '-ss', '4', '-t', '41', '-i', video, '-vn', '-ac', '2',
-    '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.8,afade=t=out:st=40.2:d=0.8,atrim=0:41',
-    '-b:a', '128k', audioOut,
-  ]);
-  console.log('✔ memories-audio.mp3');
   await prepareAssets();
 
   for (const [slug, r] of Object.entries(RECIPIENTS)) {

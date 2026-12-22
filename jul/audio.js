@@ -1,31 +1,29 @@
 /**
- * AudioDirector — riktig 3-spårs ljudregi (ORDER #006, Del 2).
- *  Spår 1: xmas-calm.mp3 (loop)  — Narnia, vandring, julhälsning, vinst, Spotify (via BiquadFilter + playbackRate)
- *  Spår 2: memories-audio.mp3    — korsfadas in under lyktornas minnen
- *  Spår 3: xmas-chase.mp3 (loop) — från andens rymning genom AR, Jul-OS och apparna
+ * AudioDirector — 2-spårs ljudregi (ORDER #007).
+ *  Spår 1: xmas-calm.mp3  (gapless loop) — Narnia-porten, hela skogsvandringen, alla lyktor,
+ *          julhälsningen, Spotify (via BiquadFilter + playbackRate) och vinstskärmen. Aldrig avbrott.
+ *  Spår 2: xmas-chase.mp3 (gapless loop) — från Swish-andens rymning genom AR, Jul-OS och apparna.
+ *  Max ETT bakgrundsspår hörs åt gången. Spåren avkodas till AudioBuffers och loopas via
+ *  AudioBufferSourceNode (sömlöst på iOS Safari); <audio loop> används bara som reserv.
  *  + korta Web Audio-ljudeffekter. Ingen syntetisk bakgrundsmusik.
  */
 const N = (m) => 440 * Math.pow(2, (m - 69) / 12);
-const XFADE = 0.8; // sek korsfadning
-const LEVEL = { calm: 0.85, memories: 0.9, chase: 0.8 };
+const XFADE = 0.8; // sek korsfadning calm <-> chase
+const LEVEL = { calm: 0.85, chase: 0.8 };
+const KEYS = ['calm', 'chase'];
 
 export class AudioDirector {
-  /** @param {string} memoriesUrl URL till memories-audio.mp3 (calm/chase hämtas från samma katalog) */
-  constructor(memoriesUrl) {
-    this.urls = {
-      calm: memoriesUrl.replace('memories-audio.mp3', 'xmas-calm.mp3'),
-      memories: memoriesUrl,
-      chase: memoriesUrl.replace('memories-audio.mp3', 'xmas-chase.mp3'),
-    };
+  /** @param {string} calmUrl URL till xmas-calm.mp3 (xmas-chase.mp3 hämtas från samma katalog) */
+  constructor(calmUrl) {
+    this.urls = { calm: calmUrl, chase: calmUrl.replace('xmas-calm.mp3', 'xmas-chase.mp3') };
     this.ctx = null;
     this.muted = false;
     this.mode = 'off'; // 'off' | 'calm' | 'chase'
     this.sag = 0; // 0..1 (Spotify: låg = varmt, hög = dämpat/svajigt)
-    this.memoriesActive = false;
     this.tracks = {};
   }
 
-  /** Måste anropas direkt i ett användarklick (iOS/Safari). Skapar och låser upp alla tre spåren. */
+  /** Måste anropas direkt i ett användarklick (iOS/Safari). Skapar och låser upp spåren. */
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -43,59 +41,83 @@ export class AudioDirector {
       this.calmFilter.frequency.value = 20000;
       this.calmFilter.Q.value = 0.7;
       this.calmFilter.connect(this.master);
-      for (const k of ['calm', 'memories', 'chase']) {
-        const a = new Audio(this.urls[k]);
-        a.loop = true;
-        a.preload = 'auto';
-        a.crossOrigin = 'anonymous';
+      for (const k of KEYS) {
         const gain = c.createGain();
         gain.gain.value = 0;
-        let routed = true;
-        try {
-          c.createMediaElementSource(a).connect(gain);
-          gain.connect(k === 'calm' ? this.calmFilter : this.master);
-        } catch { routed = false; a.volume = 0; }
-        this.tracks[k] = { a, gain, routed };
-        // Låses upp i samma klick: starta+pausa
-        a.play().then(() => a.pause()).catch(() => {});
+        gain.connect(k === 'calm' ? this.calmFilter : this.master);
+        const t = (this.tracks[k] = { gain, buf: null, src: null, a: null, routed: false, failed: false });
+        // Primärt: avkodad buffer => sömlös loop. Reserv: <audio loop>.
+        fetch(this.urls[k])
+          .then((r) => r.arrayBuffer())
+          .then((ab) => new Promise((ok, no) => c.decodeAudioData(ab, ok, no)))
+          .then((buf) => { t.buf = buf; this._apply(); })
+          .catch(() => this._fallback(k));
       }
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
+  _fallback(k) {
+    const t = this.tracks[k];
+    if (!t || t.a) return;
+    t.failed = true;
+    const a = new Audio(this.urls[k]);
+    a.loop = true;
+    a.preload = 'auto';
+    a.crossOrigin = 'anonymous';
+    try { this.ctx.createMediaElementSource(a).connect(t.gain); t.routed = true; } catch { t.routed = false; a.volume = 0; }
+    t.a = a;
+    this._apply();
+  }
+
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
-    for (const t of Object.values(this.tracks)) if (!t.routed) t.a.muted = m;
+    for (const t of Object.values(this.tracks)) if (t.a && !t.routed) t.a.muted = m;
+  }
+
+  _start(t, k) {
+    if (t.buf && !t.src) {
+      const s = this.ctx.createBufferSource();
+      s.buffer = t.buf;
+      s.loop = true;
+      if (k === 'calm') s.playbackRate.value = 1 - this.sag * 0.12;
+      s.connect(t.gain);
+      s.start();
+      t.src = s;
+    } else if (t.a && t.a.paused) t.a.play().catch(() => {});
+  }
+
+  _stop(t) {
+    if (t.src) { try { t.src.stop(); } catch { /* redan stoppad */ } t.src.disconnect(); t.src = null; }
+    else if (t.a) t.a.pause();
   }
 
   _fade(k, target, secs = XFADE) {
     const t = this.tracks[k];
     if (!t) return;
     const now = this.ctx.currentTime;
-    if (target > 0 && t.a.paused) t.a.play().catch(() => {});
-    if (t.routed) {
+    if (target > 0) this._start(t, k);
+    if (t.a && !t.routed) t.a.volume = target;
+    else {
       t.gain.gain.cancelScheduledValues(now);
       t.gain.gain.setValueAtTime(t.gain.gain.value, now);
       t.gain.gain.linearRampToValueAtTime(target, now + secs);
-    } else {
-      t.a.volume = target;
     }
     clearTimeout(t.stop);
-    if (target === 0) t.stop = setTimeout(() => { if (this._want(k) === 0) t.a.pause(); }, secs * 1000 + 150);
+    if (target === 0) t.stop = setTimeout(() => { if (this._want(k) === 0) this._stop(t); }, secs * 1000 + 150);
   }
 
   _want(k) {
-    if (k === 'memories') return this.memoriesActive ? 1 : 0;
-    return this.mode === k && !this.memoriesActive ? 1 : 0;
+    return this.mode === k ? 1 : 0;
   }
 
   _apply() {
     if (!this.ctx) return;
-    for (const k of ['calm', 'memories', 'chase']) this._fade(k, this._want(k) ? LEVEL[k] : 0);
+    for (const k of KEYS) this._fade(k, this._want(k) ? LEVEL[k] : 0);
   }
 
-  /** 'calm' | 'chase' | 'off' — korsfadar mellan spåren (~0,8 s). */
+  /** 'calm' | 'chase' | 'off' — korsfadar mellan de två spåren (~0,8 s). Samma läge igen = ingen åtgärd (ingen omstart). */
   setMode(mode) {
     if (!this.ctx || mode === this.mode) return;
     this.mode = mode;
@@ -110,23 +132,10 @@ export class AudioDirector {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.calmFilter.frequency.setTargetAtTime(20000 * Math.pow(0.06, this.sag), now, 0.15);
-    const a = this.tracks.calm?.a;
-    if (a) a.playbackRate = 1 - this.sag * 0.12;
-  }
-
-  // ----- Spår 2: minnesljud -----
-  memoriesIn() {
-    if (!this.ctx || this.memoriesActive) return;
-    this.memoriesActive = true;
-    const m = this.tracks.memories;
-    if (m) m.a.currentTime = 0;
-    this._apply();
-  }
-
-  memoriesOut() {
-    if (!this.ctx || !this.memoriesActive) return;
-    this.memoriesActive = false;
-    this._apply();
+    const t = this.tracks.calm;
+    const rate = 1 - this.sag * 0.12;
+    if (t?.src) t.src.playbackRate.value = rate;
+    else if (t?.a) t.a.playbackRate = rate;
   }
 
   _noise(t, len, vol, hp = 2000, dest = this.sfxGain) {
