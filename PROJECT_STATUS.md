@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-22 22:50 CET
+- **Senast uppdaterad:** 2026-12-22 23:12 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** ORDER #008 — Kontinuerlig skogsvandring till 1/z-jordade lyktor, 3D-snurrande minnen runt stolpen, Narnia-typografi & knapp, AR-cooldown, ren Instagram & riktig Candy Crush-dragning
+- **Senaste commit:** ORDER #009 — Zoom-Through skog med inmålade lyktor, flödande 6×6 Jul-Crush & rappare Instagram Live
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #008 implementerad och verifierad (`node --check`, `verify-candy.mjs`, `verify-apps.mjs` 5/5 OK).
+- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #009 implementerad och verifierad (`node --check`, `verify-candy.mjs`, `verify-apps.mjs` 5/5 OK).
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/jul/?to=simon
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #008 (Kontinuerlig skogsvandring, 1/z-lyktor, 3D-minnen runt stolpe, Narnia-font/knapp, AR-cooldown, Instagram utan Skuggbannad, Candy Crush swipe/drag)
+- **Senaste hanterade order:** ORDER #009 (Zoom-Through skogsvandring med inmålade lyktor, 6×6 Jul-Crush med kaskad/issköld/900ms-watchdog, Instagram glöggpil/kombo/chatt)
 
 ## Fas-checklista (enligt SPEC.md)
 

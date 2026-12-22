@@ -85,13 +85,16 @@ function sceneDoor() {
 
 // ---------------------------------------------------------------- Scen 2
 /**
- * ORDER #008: kontinuerlig skogsvandring i narnia-forest.webp (inget bildbyte till glänta),
- * 1/z-markperspektiv-jordade lyktstolpar (narnia-lamp.webp) som man går fram till och sedan FÖRBI,
- * samt alla foton för varje lykta som föds samtidigt ur lågan och kretsar i 3D runt lyktstolpen.
+ * ORDER #009: "Zoom-Through"-skogsvandring fram till & förbi inmålade lyktor (0 % svävande).
+ * Etappordning: Lykta 1 (vänster 34%, 54%), Lykta 2 (höger 76%, 56%), Lykta 3 (vänster 34%, 54%).
  */
-const APPROACH_S = 3.5, ORBIT_S = 11.2, PASS_S = 1.6;
-const EMERGE_S = 0.85, RETURN_S = 0.85, STAGGER_S = 0.12, ORBIT_TURNS = 1.75;
-const VANISH_X = 50, VANISH_Y = 66, END_Y = 90, LAMP_OFFSET_X = 17;
+const APPROACH_S = 3.2, ORBIT_S = 10.2, PASS_S = 1.8;
+const EMERGE_S = 0.85, RETURN_S = 0.85, STAGGER_S = 0.12, ORBIT_TURNS = 1.5;
+const VANISH_X = 50, VANISH_Y = 66;
+const LAMP_SPECS = [
+  { asset: 'narnia-forest-lamp-left.webp', x: 34, y: 54, side: -1 },
+  { asset: 'narnia-forest-lamp-right.webp', x: 76, y: 56, side: 1 },
+];
 
 export function buildTimeline(lamps) {
   const tl = [];
@@ -107,12 +110,10 @@ function sceneForest() {
   const root = el('div', 'scene forest');
   const lamps = cfg.lamps;
   const bgUrl = assetUrl('narnia-forest.webp');
-  const lampUrl = assetUrl('narnia-lamp.webp');
-  root.innerHTML = `<div class="f-bg f-bg-a" style="background-image:url(${bgUrl})"></div>
-    <div class="f-bg f-bg-b" style="background-image:url(${bgUrl})"></div>
+  root.innerHTML = `<div class="f-bg f-bg-forest" style="background-image:url(${bgUrl})"></div>
+    <div class="f-bg f-bg-lamp"><div class="f-flame"></div></div>
     <div class="f-fog"></div>
     <div class="f-fir l"></div><div class="f-fir r"></div>
-    <div class="f-lamps"></div>
     <div class="f-mem-layer"></div>
     <canvas class="fill" style="pointer-events:none;z-index:24"></canvas>
     <div class="mem-txt" style="opacity:0"></div>
@@ -120,20 +121,12 @@ function sceneForest() {
     <div class="f-intro"><p class="sub narnia-sub">${cfg.forestIntro}</p></div>`;
   stage.appendChild(root);
   const $ = (q) => root.querySelector(q);
-  const bgA = $('.f-bg-a'), bgB = $('.f-bg-b'), firL = $('.f-fir.l'), firR = $('.f-fir.r');
-  const lampsLayer = $('.f-lamps'), memLayer = $('.f-mem-layer'), txt = $('.mem-txt');
+  const bgForest = $('.f-bg-forest'), bgLamp = $('.f-bg-lamp'), flameEl = $('.f-flame');
+  const firL = $('.f-fir.l'), firR = $('.f-fir.r');
+  const memLayer = $('.f-mem-layer'), txt = $('.mem-txt');
   const cvEl = $('canvas'), g = cvEl.getContext('2d');
   const fit = () => { cvEl.width = innerWidth; cvEl.height = innerHeight; };
   fit();
-
-  // Skapa ett persistent lykt-element per lykta i config
-  const lampNodes = lamps.map((_, i) => {
-    const node = el('div', 'narnia-lamp', `<div class="lamp-pool"></div><div class="lamp-snow"></div><img class="lamp-img" src="${lampUrl}" alt="" draggable="false"><div class="lamp-flame"></div>`);
-    node.hidden = true;
-    node.dataset.side = i % 2 === 0 ? '-1' : '1';
-    lampsLayer.appendChild(node);
-    return { node, flame: node.querySelector('.lamp-flame') };
-  });
 
   const snow = [new Snow(45), new Snow(28)];
   const snow3d = Array.from({ length: 56 }, () => ({ a: Math.random() * Math.PI * 2, d: Math.random(), sp: 0.25 + Math.random() * 0.45 }));
@@ -141,34 +134,29 @@ function sceneForest() {
   const tl = buildTimeline(lamps);
   const total = tl.length;
   let idx = 0, t = 0, walkTime = 0, paused = false, alive = true, raf = 0, last = performance.now(), built = -1;
-  let memItems = [], bornDone = false, retBurstDone = false;
+  let memItems = [], bornDone = false, retBurstDone = false, activeLampIdx = -1;
 
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  const lampSpec = (i) => LAMP_SPECS[i % LAMP_SPECS.length];
+  const syncLampAsset = (i) => {
+    if (activeLampIdx === i) return;
+    activeLampIdx = i;
+    const sp = lampSpec(i);
+    bgLamp.style.backgroundImage = `url(${assetUrl(sp.asset)})`;
+    flameEl.style.left = sp.x + '%';
+    flameEl.style.top = sp.y + '%';
+  };
   const flamePos = (i) => {
-    const r = lampNodes[i].flame.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const r = flameEl.getBoundingClientRect();
+    if (r.width > 0 || r.height > 0) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const sp = lampSpec(i);
+    return { x: innerWidth * (sp.x / 100), y: innerHeight * (sp.y / 100) };
   };
   const puff = (i, n) => {
     const f = flamePos(i);
     if (f.x || f.y) dust.burst(f.x, f.y, n, { min: 20, max: 150, size: 4, colors: ['#ffd27a', '#fff2b8', '#fff'], g: -25 });
   };
-
-  function placeLamp(i, s, extraZ = 10) {
-    const ln = lampNodes[i];
-    if (!ln) return;
-    if (s <= 0.05 || s > 2.7) { ln.node.hidden = true; return; }
-    ln.node.hidden = false;
-    const side = i % 2 === 0 ? -1 : 1;
-    const xPct = VANISH_X + side * LAMP_OFFSET_X * s;
-    const yPct = VANISH_Y + (END_Y - VANISH_Y) * s;
-    const fogOp = clamp01((s - 0.10) / 0.22) * (s > 2.0 ? clamp01((2.55 - s) / 0.55) : 1);
-    ln.node.style.left = xPct.toFixed(2) + '%';
-    ln.node.style.top = yPct.toFixed(2) + '%';
-    ln.node.style.opacity = fogOp.toFixed(3);
-    ln.node.style.zIndex = String(extraZ);
-    ln.node.style.transform = `translate(-50%, -100%) scale(${s.toFixed(4)})`;
-  }
 
   function enter(k) {
     built = k;
@@ -177,6 +165,7 @@ function sceneForest() {
     memLayer.innerHTML = '';
     const seg = tl[k];
     const lamp = lamps[seg.i];
+    syncLampAsset(seg.i);
     if (seg.type === 'orbit') {
       audio.sfx('chime', seg.i);
       const photos = lamp.photos || [];
@@ -224,7 +213,7 @@ function sceneForest() {
       if (em > 0.35 && !item.puffed) { item.puffed = true; puff(seg.i, 18); }
       const orb = em * (1 - ret);
       const ang = (item.j / n) * Math.PI * 2 + rotProgress;
-      const depth = Math.cos(ang); // +1 framför stolpen, -1 bakom stolpen
+      const depth = Math.cos(ang);
       const ox = rx * Math.sin(ang) * orb;
       const oy = (depth * ry - 14) * orb;
       const depthScale = 0.62 + 0.40 * ((depth + 1) * 0.5);
@@ -241,7 +230,7 @@ function sceneForest() {
     }
     const txtOp = clamp01((t - EMERGE_S * 0.7) / 0.6) * (ret > 0 ? 1 - clamp01(ret * 1.4) : 1);
     txt.style.opacity = txtOp.toFixed(3);
-    lampNodes[seg.i].flame.style.opacity = String(0.65 + 0.35 * Math.sin(now / 180));
+    flameEl.style.opacity = String(0.55 + 0.45 * Math.sin(now / 180));
   }
 
   function frameTick(now) {
@@ -257,51 +246,58 @@ function sceneForest() {
     if (built !== idx) enter(idx);
     const cur = tl[idx];
 
-    // Kontinuerlig djupzoom-cykel i narnia-forest.webp utan hopp + subtil fotstegsgungning (~2-3 px)
-    const bobY = cur.type !== 'orbit' ? Math.sin(walkTime * 4.8) * 2.5 : 0;
-    const bobX = cur.type !== 'orbit' ? Math.cos(walkTime * 2.4) * 1.4 : 0;
-    const phA = (walkTime * 0.14) % 1;
-    const phB = (phA + 0.5) % 1;
-    bgA.style.opacity = String(Math.sin(phA * Math.PI));
-    bgB.style.opacity = String(Math.sin(phB * Math.PI));
-    bgA.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${(1.04 + phA * 0.52).toFixed(4)})`;
-    bgB.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${(1.04 + phB * 0.52).toFixed(4)})`;
+    // Subtil fotstegsgungning (~2 px) under vandring
+    const bobY = cur.type !== 'orbit' ? Math.sin(walkTime * 4.8) * 2.0 : 0;
+    const bobX = cur.type !== 'orbit' ? Math.cos(walkTime * 2.4) * 1.2 : 0;
+
+    // Zoom-Through-etapper längs stigen (transform-origin: 50% 66%)
+    if (cur.type === 'approach') {
+      const u = ease(t / APPROACH_S);
+      const forestScale = 1.0 + u * 0.55; // 1.0 -> 1.55
+      const lampFade = ease((u - 0.25) / 0.60);
+      const forestFade = u > 0.48 ? 1 - ease((u - 0.48) / 0.52) : 1;
+      const lampScale = 0.96 + u * 0.12; // 0.96 -> 1.08
+      bgForest.style.opacity = forestFade.toFixed(3);
+      bgForest.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${forestScale.toFixed(4)})`;
+      bgLamp.style.opacity = lampFade.toFixed(3);
+      bgLamp.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${lampScale.toFixed(4)})`;
+      flameEl.style.opacity = (0.35 * lampFade + 0.15 * Math.sin(now / 260) * lampFade).toFixed(3);
+    } else if (cur.type === 'orbit') {
+      const u = ease(t / ORBIT_S);
+      const breathScale = 1.08 + u * 0.05; // 1.08 -> 1.13
+      bgForest.style.opacity = '0';
+      bgLamp.style.opacity = '1';
+      bgLamp.style.transform = `scale(${breathScale.toFixed(4)})`;
+      poseOrbit(cur, now);
+    } else if (cur.type === 'pass') {
+      const u = ease(t / PASS_S);
+      const sp = lampSpec(cur.i);
+      const passScale = 1.13 + u * 1.02; // 1.13 -> 2.15
+      const glideX = (-sp.side * 14 * u).toFixed(2); // +14% när vänster, -14% när höger
+      const lampFade = u > 0.35 ? 1 - ease((u - 0.35) / 0.65) : 1;
+      const nextForestFade = cur.i + 1 < lamps.length ? ease((u - 0.20) / 0.75) : 0;
+      const nextForestScale = 0.94 + u * 0.06; // -> 1.00 vid nästa etapp
+      bgLamp.style.opacity = lampFade.toFixed(3);
+      bgLamp.style.transform = `translate(calc(${glideX}% + ${bobX.toFixed(1)}px),${bobY.toFixed(1)}px) scale(${passScale.toFixed(4)})`;
+      bgForest.style.opacity = nextForestFade.toFixed(3);
+      bgForest.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${nextForestScale.toFixed(4)})`;
+      flameEl.style.opacity = (0.4 * lampFade).toFixed(3);
+    }
 
     // Förgrundsgranar som passerar längs vänster/höger kant under vandring
     const firCy = cur.type !== 'orbit' ? (walkTime * 0.28) % 1 : 0.15;
     const firSpread = 10 + firCy * 110;
-    const firOp = cur.type !== 'orbit' ? Math.sin(firCy * Math.PI) * 0.92 : 0.28;
+    const firOp = cur.type !== 'orbit' ? Math.sin(firCy * Math.PI) * 0.92 : 0.24;
     firL.style.opacity = firR.style.opacity = firOp.toFixed(3);
     firL.style.transform = `translate(${(-firSpread * 0.45).toFixed(1)}%, ${bobY.toFixed(1)}px) scale(${(0.95 + firCy * 0.65).toFixed(3)})`;
     firR.style.transform = `translate(${(firSpread * 0.45).toFixed(1)}%, ${bobY.toFixed(1)}px) scale(${(0.95 + firCy * 0.65).toFixed(3)})`;
-
-    // 1/z-markperspektiv för aktiv lykta (+ nästa lykta långt fram vid passering)
-    lampNodes.forEach((ln) => { ln.node.hidden = true; });
-    if (cur.type === 'approach') {
-      const u = ease(t / APPROACH_S);
-      const z = (1 / 0.15) * (1 - u) + 1.0 * u; // 6.67 -> 1.0
-      placeLamp(cur.i, 1 / z, 10);
-      lampNodes[cur.i].flame.style.opacity = String(0.45 + 0.15 * Math.sin(now / 260));
-    } else if (cur.type === 'orbit') {
-      placeLamp(cur.i, 1.0, 10);
-      poseOrbit(cur, now);
-    } else if (cur.type === 'pass') {
-      const u = ease(t / PASS_S);
-      const z = 1.0 * (1 - u) + 0.4 * u; // 1.0 -> 0.4 => scale 1.0 -> 2.5
-      placeLamp(cur.i, 1 / z, 12);
-      lampNodes[cur.i].flame.style.opacity = '0.5';
-      if (cur.i + 1 < lamps.length) {
-        placeLamp(cur.i + 1, 0.10 + u * 0.05, 8);
-        lampNodes[cur.i + 1].flame.style.opacity = '0.35';
-      }
-    }
 
     if (idx === 0 && t > 2.2) $('.f-intro').style.opacity = '0';
     else if (idx === 0) $('.f-intro').style.opacity = String(Math.min(1, t));
 
     g.clearRect(0, 0, cvEl.width, cvEl.height);
     snow.forEach((s, l) => s.draw(g, cvEl.width, cvEl.height, paused ? 0 : dt * (1 + l * 0.7), 0.01 + l * 0.01));
-    // 3D-snöflingor som strömmar utåt från stigens försvinningspunkt
+    // 3D-snöflingor som strömmar utåt från stigens försvinningspunkt (50%, 66%)
     const vx = cvEl.width * (VANISH_X / 100), vy = cvEl.height * (VANISH_Y / 100);
     const maxR = Math.hypot(cvEl.width, cvEl.height) * 0.65;
     const speed3d = cur.type !== 'orbit' ? 1.0 : 0.18;
@@ -433,7 +429,7 @@ async function boot() {
   const to = new URLSearchParams(location.search).get('to');
   if (!RECIPIENTS.includes(to)) { chooser(); return; }
   slug = to;
-  ['narnia-gate', 'narnia-forest', 'narnia-lamp', 'greeting-card', 'swish-spirit'].forEach((n) => img(n + '.webp'));
+  ['narnia-gate', 'narnia-forest', 'narnia-forest-lamp-left', 'narnia-forest-lamp-right', 'greeting-card', 'swish-spirit'].forEach((n) => img(n + '.webp'));
   base = `recipients/${slug}/`;
   try {
     cfg = await (await fetch(base + 'config.json')).json();

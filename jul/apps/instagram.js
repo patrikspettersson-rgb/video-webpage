@@ -18,18 +18,47 @@ const CHAT = [
   ['@julmor', 'Den äkta släpper guldstänk ✨'], ['@tomten', 'Snabba på, sändningen går ut!'],
   ['@nisse', 'Är det en ande?? 👻'], ['@julmor', 'Kapa sändningen!!'], ['@tomten', 'Titta efter glittret!'],
 ];
+const HIT_CHAT = [
+  ['@tomten', 'Mitt i prick! 🎯'],
+  ['@julmor', 'Snyggt skott!'],
+  ['@nisse', 'Rakt på anden! ✨'],
+];
+const DECOY_CHAT = [
+  ['@nisse', 'Haha det var ju klonen med brillor! 😎'],
+  ['@swish_nisse', 'Nästan, sikta på den utan solglasögon!'],
+  ['@julmor', 'Oj, det var en dubbelgångare! 👻'],
+];
+// Naturliga ankarpositioner i vardagsrummet: granen, fåtöljen, fönstret, öppna spisen, mitten
+const ANCHORS = [
+  { x: 0.22, y: 0.44 },
+  { x: 0.78, y: 0.62 },
+  { x: 0.24, y: 0.28 },
+  { x: 0.74, y: 0.36 },
+  { x: 0.50, y: 0.50 },
+];
 
-function spawn(real) {
-  return { x: rand(0.18, 0.82), y: rand(0.28, 0.72), vx: rand(-0.16, 0.16), vy: rand(-0.12, 0.12), real };
+function spawn(real, anchor) {
+  const ax = anchor.x + rand(-0.04, 0.04);
+  const ay = anchor.y + rand(-0.04, 0.04);
+  return {
+    ax, ay, x: ax, y: ay,
+    vx: rand(-0.08, 0.08), vy: rand(-0.06, 0.06),
+    phase: rand(0, Math.PI * 2),
+    real,
+  };
 }
 
 function layout() {
+  const pool = [...ANCHORS].sort(() => Math.random() - 0.5);
   const n = 2 + (Math.random() < 0.5 ? 1 : 0);
-  return { real: spawn(true), clones: Array.from({ length: n }, (_, i) => ({ ...spawn(false), kind: i % 2 ? 'hat2' : 'shades' })) };
+  return {
+    real: spawn(true, pool[0]),
+    clones: Array.from({ length: n }, (_, i) => ({ ...spawn(false, pool[(i + 1) % pool.length]), kind: i % 2 ? 'hat2' : 'shades' })),
+  };
 }
 
 export function mount(ctx) {
-  let stageEl = null, actorsEl = null, heartsEl = null, fxEl = null;
+  let stageEl = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
   let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, slowEl = null;
   let actorNodes = [], chatKey = '', layoutId = 0, builtLayoutId = -1;
   let errBox = null;
@@ -38,6 +67,34 @@ export function mount(ctx) {
     if (!host || errBox) return;
     errBox = el('div', 'ig-err', `Instagram Live-fel: ${err?.message || err}`);
     host.appendChild(errBox);
+  };
+
+  const shootDart = (nx, ny, hitReal) => {
+    if (!dartLayer || !stageEl) return;
+    const w = stageEl.clientWidth || window.innerWidth || 390;
+    const h = stageEl.clientHeight || window.innerHeight || 700;
+    const sx = w * 0.5, sy = h * 0.94;
+    const ex = nx * w, ey = ny * h;
+    const ang = Math.atan2(ey - sy, ex - sx) * (180 / Math.PI) + 90;
+    const dart = el('div', 'ig-dart', '🏹');
+    dart.style.left = sx + 'px';
+    dart.style.top = sy + 'px';
+    dart.style.transform = `translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)`;
+    dartLayer.appendChild(dart);
+    requestAnimationFrame(() => {
+      dart.style.transform = `translate(${(ex - sx - 16).toFixed(1)}px, ${(ey - sy - 16).toFixed(1)}px) rotate(${ang.toFixed(1)}deg) scale(0.75)`;
+      dart.style.opacity = '0.2';
+    });
+    setTimeout(() => {
+      dart.remove();
+      if (hitReal) {
+        const burst = el('div', 'ig-burst');
+        burst.style.left = ex + 'px';
+        burst.style.top = ey + 'px';
+        dartLayer.appendChild(burst);
+        setTimeout(() => burst.remove(), 380);
+      }
+    }, 150);
   };
 
   try {
@@ -58,15 +115,14 @@ export function mount(ctx) {
         try {
           if (a.type === 'nisse') { s.help = true; s.time += 5; s.total += 5; return s; }
           if (a.type === 'tick') {
-            const dt = a.dt * (s.slow > 0 ? 0.4 : 1);
+            const dt = a.dt * (s.slow > 0 ? 0.25 : 1);
             s.t += a.dt;
             s.slow = Math.max(0, s.slow - a.dt);
             s.time -= dt;
             for (const e of [s.real, ...s.clones]) {
               e.x += e.vx * dt; e.y += e.vy * dt;
-              if (e.x < 0.14 || e.x > 0.86) e.vx *= -1;
-              if (e.y < 0.24 || e.y > 0.78) e.vy *= -1;
-              if (Math.random() < dt * 0.8) { e.vx = rand(-0.2, 0.2); e.vy = rand(-0.15, 0.15); }
+              if (Math.abs(e.x - e.ax) > 0.08 || e.x < 0.14 || e.x > 0.86) e.vx *= -1;
+              if (Math.abs(e.y - e.ay) > 0.07 || e.y < 0.24 || e.y > 0.78) e.vy *= -1;
               e.x = Math.min(0.86, Math.max(0.14, e.x)); e.y = Math.min(0.78, Math.max(0.24, e.y));
             }
             if (Math.random() < dt * 6) s.glitter.push({ x: s.real.x + rand(-0.04, 0.04), y: s.real.y + rand(-0.04, 0.04), t: 0 });
@@ -77,7 +133,7 @@ export function mount(ctx) {
             s.viewers += Math.round(rand(-3, 9));
             s.cNext -= a.dt;
             if (s.cNext <= 0) { s.chat.push(CHAT[(Math.random() * CHAT.length) | 0]); if (s.chat.length > 4) s.chat.shift(); s.cNext = 2.2; ctx.audio.sfx('chat'); }
-            s.fx = s.fx.filter((f) => (f.t += a.dt) < 0.8);
+            s.fx = s.fx.filter((f) => (f.t += a.dt) < 0.85);
             s.send = Math.min(100, (1 - s.time / s.total) * 100 + s.pen);
             if (s.send >= 100 || s.time <= 0) { s.status = 'lose'; s.loseMsg = 'Sändningen gick ut — anden hann skicka!'; }
           }
@@ -87,16 +143,27 @@ export function mount(ctx) {
               s.hits++; s.streak++;
               ctx.audio.sfx('glitter');
               s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: '✨ ' + s.hits + '/5' });
-              if (s.streak >= 2) { s.slow = 1.2; s.streak = 0; }
+              if (s.streak >= 2) {
+                s.slow = 1.6;
+                s.fx.push({ x: s.real.x, y: Math.max(0.18, s.real.y - 0.08), t: 0, txt: `KOMBO x${s.streak}! ⚡`, combo: true });
+              }
+              s.chat.push(HIT_CHAT[(Math.random() * HIT_CHAT.length) | 0]);
+              if (s.chat.length > 4) s.chat.shift();
+              ctx.audio.sfx('chat');
               if (s.hits >= 5) { s.status = 'win'; ctx.audio.sfx('chime', 3); }
               else { layoutId++; s.layoutId = layoutId; Object.assign(s, layout()); }
             } else {
               s.streak = 0; s.pen += 10; ctx.audio.sfx('hurt');
+              s.chat.push(DECOY_CHAT[(Math.random() * DECOY_CHAT.length) | 0]);
+              if (s.chat.length > 4) s.chat.shift();
+              ctx.audio.sfx('chat');
               const c = s.clones[a.idx] || s.clones[0];
               if (c) {
                 s.fx.push({ x: c.x, y: c.y, t: 0, txt: 'Fejk! 💨' });
-                c.x = rand(0.18, 0.82); c.y = rand(0.28, 0.72);
-                c.vx = rand(-0.22, 0.22); c.vy = rand(-0.16, 0.16);
+                const anc = ANCHORS[(Math.random() * ANCHORS.length) | 0];
+                c.ax = anc.x; c.ay = anc.y;
+                c.x = anc.x + rand(-0.04, 0.04); c.y = anc.y + rand(-0.04, 0.04);
+                c.vx = rand(-0.1, 0.1); c.vy = rand(-0.08, 0.08);
               }
             }
           }
@@ -109,17 +176,18 @@ export function mount(ctx) {
         }
         return s;
       },
-      setup(view, dispatch) {
+      setup(view, dispatch, getState) {
         stageEl = el('div', 'ig-stage');
         actorsEl = el('div', 'ig-actors');
         heartsEl = el('div', 'ig-hearts');
         fxEl = el('div', 'ig-fx');
+        dartLayer = el('div', 'ig-darts');
         slowEl = el('div', 'ig-slow'); slowEl.hidden = true;
         const hud = el('div', 'ig-live', '<span class="live-badge">LIVE</span><span class="viewers">👁 <b class="vw">1 240</b> tittare</span>');
         hudRightEl = el('div', 'ig-hud-right', '⏱ 16.0 s   🎯 0/5');
         const send = el('div', 'ig-send', '<div class="lbl" style="color:#fff">KAPA LIVE-SÄNDNINGEN</div><div class="bar"><i></i></div>');
         chatEl = el('div', 'ig-chat');
-        stageEl.append(actorsEl, heartsEl, fxEl, slowEl, hud, hudRightEl, send, chatEl);
+        stageEl.append(actorsEl, heartsEl, fxEl, dartLayer, slowEl, hud, hudRightEl, send, chatEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');
@@ -129,6 +197,10 @@ export function mount(ctx) {
 
         stageEl.addEventListener('pointerdown', (e) => {
           if (e.target.closest?.('.ig-actor')) return;
+          const r = stageEl.getBoundingClientRect();
+          const nx = r.width ? (e.clientX - r.left) / r.width : 0.5;
+          const ny = r.height ? (e.clientY - r.top) / r.height : 0.5;
+          shootDart(nx, ny, false);
           dispatch({ type: 'miss' });
         });
 
@@ -145,6 +217,9 @@ export function mount(ctx) {
             b.innerHTML = `<img src="${assetUrl(real ? 'swish-spirit.webp' : 'instagram-decoy.webp')}" alt="" draggable="false">`;
             b.addEventListener('pointerdown', (e) => {
               e.stopPropagation();
+              const cur = getState();
+              const target = real ? cur.real : cur.clones[idx];
+              shootDart(target?.x ?? 0.5, target?.y ?? 0.5, real);
               dispatch({ type: 'tapActor', real, idx });
             });
             actorsEl.appendChild(b);
@@ -162,7 +237,7 @@ export function mount(ctx) {
           for (const item of actorNodes) {
             const ent = item.real ? s.real : s.clones[item.idx];
             if (!ent) continue;
-            const bob = Math.sin(s.t * 3 + ent.x * 5) * 4;
+            const bob = Math.sin(s.t * 3.2 + (ent.phase || 0)) * 6;
             item.node.style.transform = `translate3d(${(ent.x * w - 48).toFixed(1)}px, ${(ent.y * h - 48 + bob).toFixed(1)}px, 0)`;
             item.node.classList.toggle('help-real', !!(s.help && item.real));
             item.node.classList.toggle('help-decoy', !!(s.help && !item.real));
@@ -179,7 +254,7 @@ export function mount(ctx) {
           if (fxEl) {
             fxEl.innerHTML =
               s.glitter.map((g) => `<div class="ig-glitter" style="left:${(g.x * 100).toFixed(1)}%;top:${(g.y * 100).toFixed(1)}%;opacity:${(1 - g.t / 0.55).toFixed(2)}"></div>`).join('') +
-              s.fx.map((f) => `<div class="ig-fx-item" style="left:${(f.x * 100).toFixed(1)}%;top:${(f.y * 100 - 8 - f.t * 6).toFixed(1)}%;opacity:${(1 - f.t / 0.8).toFixed(2)}">${f.txt}</div>`).join('');
+              s.fx.map((f) => `<div class="ig-fx-item${f.combo ? ' ig-combo' : ''}" style="left:${(f.x * 100).toFixed(1)}%;top:${(f.y * 100 - 8 - f.t * 6).toFixed(1)}%;opacity:${(1 - f.t / 0.85).toFixed(2)}">${f.txt}</div>`).join('');
           }
           const key = s.chat.map((c) => c[1]).join('|');
           if (chatEl && key !== chatKey) { chatKey = key; chatEl.innerHTML = s.chat.map(([u, m]) => `<div><b>${u}</b>${m}</div>`).join(''); }

@@ -64,6 +64,8 @@ const ASSETS_FOLDER = '1PZYceodPmW3dbzL-wv4QPMPw7Rxq87PQ';
 const IMG = (src, dest, max, quality, extra = {}) => ({ src, dest, max, quality, extra });
 const IMAGES = [
   IMG('narnia-gate.jpg', 'narnia-gate.webp', 1440, 84), IMG('narnia-forest.jpg', 'narnia-forest.webp', 1440, 84),
+  IMG('narnia-forest-lamp-left.jpg', 'narnia-forest-lamp-left.webp', 1440, 84),
+  IMG('narnia-forest-lamp-right.jpg', 'narnia-forest-lamp-right.webp', 1440, 84),
   IMG('narnia-glade-lamp.jpg', 'narnia-glade-lamp.webp', 1440, 84), IMG('greeting-card.jpg', 'greeting-card.webp', 1440, 84),
   IMG('julos-wallpaper.jpg', 'julos-wallpaper.webp', 1440, 84), IMG('spotify-bg.jpg', 'spotify-bg.webp', 1440, 84),
   IMG('instagram-bg.jpg', 'instagram-bg.webp', 1440, 84), IMG('candy-bg.jpg', 'candy-bg.webp', 1440, 84),

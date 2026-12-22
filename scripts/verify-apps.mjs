@@ -185,11 +185,11 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   os.destroy();
   stage.innerHTML = '';
 
-  // Montera Instagram och verifiera GPU-accelererad DOM-scen
+  // Montera Instagram och verifiera GPU-accelererad DOM-scen + glöggpil, kombo & reagerande chatt
   const h = await open('instagram');
   const { app } = h;
   assert(app.getState().status === 'play' && app.getState().hits === 0, 'startläge');
-  assert(app.el.querySelector('.ig-stage') && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat'), 'Live-UI i DOM');
+  assert(app.el.querySelector('.ig-stage') && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat') && app.el.querySelector('.ig-darts'), 'Live-UI + dart-lager i DOM');
   assert(!app.el.querySelector('.ig-frost'), 'ingen Skuggbannad-frost i DOM');
   const actors = app.el.querySelectorAll('.ig-actor');
   assert(actors.length >= 3, 'spawnade DOM-andar (äkta + decoys)');
@@ -198,20 +198,25 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   const t0 = app.getState().time;
   pump(30);
   assert(app.getState().time < t0, 'timer tickar ner');
-  // pointerdown på decoy -> endast lokal puff + +10% skicka-mätare, ingen Skuggbannad-låsning
+  // pointerdown på decoy -> +10% skicka-mätare + reagerande decoy-chatt, ingen Skuggbannad-låsning
   const decoyBtn = app.el.querySelector('.ig-actor.decoy');
   click(decoyBtn, 'pointerdown');
   pump(1);
   assert(!app.getState().shadow && app.getState().pen === 10, 'decoy ger +10% straff utan Skuggbannad-låsning');
-  // pointerdown på äkta ande direkt efter decoy (ingen låsning) 5 gånger
-  let guard = 0;
+  assert(app.getState().chat.some(([, m]) => /klonen|solglasögon|dubbelgångare/i.test(m)), 'reagerande decoy-chatt');
+  // pointerdown på äkta ande 5 gånger -> kombo + reagerande träff-chatt + vinst
+  let guard = 0, sawCombo = false, sawHitChat = false;
   while (app.getState().status === 'play' && guard++ < 50) {
     pump(1);
     const realBtn = app.el.querySelector('.ig-actor.real');
     assert(realBtn, 'äkta DOM-ande finns');
     click(realBtn, 'pointerdown');
     pump(1);
+    if (app.getState().fx.some((f) => f.combo && /KOMBO x\d+/.test(f.txt))) sawCombo = true;
+    if (app.getState().chat.some(([, m]) => /Mitt i prick|Snyggt skott|Rakt på anden/i.test(m))) sawHitChat = true;
   }
+  assert(sawCombo, 'KOMBO x2+ triggas vid raka träffar');
+  assert(sawHitChat, 'reagerande träff-chatt postas');
   assert(app.getState().status === 'win' && app.getState().hits === 5, 'vinst efter 5 träffar');
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
@@ -239,49 +244,82 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   assert(!finished, 'os inte klar i förtid');
 });
 
-// ---------------------------------------------------------------- Candy Crush
-await test('Candy Crush: mount, direkt swipe/drag, ogiltig-drag-studs, 3-dragslösning, vinst', async () => {
+// ---------------------------------------------------------------- Candy Crush (Jul-Crush 6×6)
+await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skada, vinst, förlust & omstart', async () => {
   const h = await open('candycrush');
   const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/candy-engine.js')).href);
   const board = h.app.el.querySelector('.cc-board');
   const cells = h.app.el.querySelectorAll('.cc-tile');
-  assert(cells.length === 25, '25 brickor');
+  assert(cells.length === 36, '36 brickor (6x6)');
   assert(board.style.touchAction === 'none' && board.style.userSelect === 'none', 'touch-action:none & user-select:none på brädet');
-  assert(h.app.el.querySelector('.cc-crystal'), 'frusen ande i kristall');
+  assert(h.app.el.querySelector('.cc-spirit-box'), 'Swish-anden i issköld ovanför brädet');
+  assert(h.app.getState().hp === 6 && h.app.getState().moves === 9, '6 HP och 9 drag vid start');
+
   // 1) Ogiltigt svep -> studsar tillbaka utan att förbruka drag
   let invA = -1, invB = -1;
-  for (let i = 0; i < 25 && invA < 0; i++) {
-    if (i === eng.CENTER) continue;
+  for (let i = 0; i < eng.CELLS && invA < 0; i++) {
     for (const nb of eng.neighbors(i)) {
-      if (nb !== eng.CENTER && !eng.isValidSwap(h.app.getState(), i, nb)) { invA = i; invB = nb; break; }
+      if (!eng.isValidSwap(h.app.getState().grid, i, nb)) { invA = i; invB = nb; break; }
     }
   }
   assert(invA >= 0, 'hittade ogiltigt grannpar för studstest');
-  const idc = (invB % 5) - (invA % 5), idr = Math.floor(invB / 5) - Math.floor(invA / 5);
+  const idc = (invB % eng.SIZE) - (invA % eng.SIZE), idr = ((invB / eng.SIZE) | 0) - ((invA / eng.SIZE) | 0);
   click(cells[invA], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 1 });
   click(cells[invA], 'pointermove', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
   click(cells[invA], 'pointerup', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
   pump(2);
-  assert(h.app.getState().moves === 0 && h.app.getState().bounce?.length === 2, 'ogiltigt svep studsar tillbaka och sparar drag');
-  // 2) Direkt swipe/drag längs 3-dragslösningen -> vinst på exakt 3 drag
-  const sol = eng.solve(h.app.getState());
-  assert(sol && sol.length >= 1, 'lösning finns');
-  const path3 = [];
-  for (let i = 0; i < 3 && h.app.getState().status === 'play'; i++) {
-    const mv = eng.solve(h.app.getState());
+  assert(h.app.getState().moves === 9 && h.app.getState().busy === false, 'ogiltigt svep sparar drag och låser ej');
+
+  // 2) Giltigt swipe/drag -> kaskad sänker HP och återställer busy === false
+  const mv0 = eng.bestMove(h.app.getState().grid);
+  assert(mv0, 'giltigt drag finns');
+  const [a0, b0] = mv0;
+  const dc0 = (b0 % eng.SIZE) - (a0 % eng.SIZE), dr0 = ((b0 / eng.SIZE) | 0) - ((a0 / eng.SIZE) | 0);
+  click(cells[a0], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 2 });
+  click(cells[a0], 'pointermove', { clientX: 100 + dc0 * 30, clientY: 100 + dr0 * 30, pointerId: 2 });
+  click(cells[a0], 'pointerup', { clientX: 100 + dc0 * 30, clientY: 100 + dr0 * 30, pointerId: 2 });
+  await new Promise((r) => setTimeout(r, 950));
+  pump(2);
+  assert(h.app.getState().moves === 8 && h.app.getState().hp < 6 && h.app.getState().busy === false, 'giltigt svep sänker HP och släpper busy');
+
+  // 3) Spela vidare tills vinst (hp <= 0)
+  let guard = 0;
+  while (h.app.getState().status === 'play' && guard++ < 12) {
+    const s = h.app.getState();
+    const mv = eng.bestMove(s.grid);
     if (!mv) break;
-    const [a, b] = mv[0];
-    const dc = (b % 5) - (a % 5), dr = Math.floor(b / 5) - Math.floor(a / 5);
-    click(cells[a], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 2 + i });
-    click(cells[a], 'pointermove', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 2 + i });
-    click(cells[a], 'pointerup', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 2 + i });
+    const [a, b] = mv;
+    const dc = (b % eng.SIZE) - (a % eng.SIZE), dr = ((b / eng.SIZE) | 0) - ((a / eng.SIZE) | 0);
+    click(cells[a], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 10 + guard });
+    click(cells[a], 'pointermove', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 10 + guard });
+    click(cells[a], 'pointerup', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 10 + guard });
+    await new Promise((r) => setTimeout(r, 950));
     pump(2);
-    path3.push(mv[0]);
+    if (h.app.getState().status === 'lose') {
+      click(h.app.el.querySelector('.overlay button'));
+      pump(2);
+    }
   }
-  assert(h.app.getState().status === 'win', 'vinst på exakt 3 drag via direkt swipe (status=' + h.app.getState().status + ', drag=' + path3.length + ')');
+  assert(h.app.getState().status === 'win', 'Jul-Crush kan vinnas (status=' + h.app.getState().status + ')');
   await settle();
-  assert(h.wins() === 1, 'onAppWin anropad');
+  assert(h.wins() >= 1, 'onAppWin anropad');
   finish(h);
+
+  // 4) Förlust vid moves === 0 && hp > 0 + ren omstart
+  const l = await open('candycrush');
+  for (let i = 0; i < 9; i++) {
+    const g0 = eng.ensurePlayable(l.app.getState().grid).grid;
+    if (g0 !== l.app.getState().grid) l.app.dispatch({ type: 'shuffled', grid: g0 });
+    const mv = eng.bestMove(l.app.getState().grid);
+    l.app.dispatch({ type: 'beginSwap', a: mv[0], b: mv[1] });
+    l.app.dispatch({ type: 'finishMove' });
+  }
+  pump(2);
+  assert(l.app.getState().status === 'lose' && l.app.getState().moves === 0 && l.app.getState().hp > 0, 'förlust vid moves === 0 && hp > 0');
+  click(l.app.el.querySelector('.overlay button'));
+  pump(2);
+  assert(l.app.getState().status === 'play' && l.app.getState().hp === 6 && l.app.getState().moves === 9, 'ren omstart');
+  finish(l);
 });
 
 // ---------------------------------------------------------------- Inställningar
