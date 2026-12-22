@@ -30,7 +30,7 @@ function layout() {
 
 export function mount(ctx) {
   let stageEl = null, actorsEl = null, heartsEl = null, fxEl = null;
-  let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, slowEl = null, frostEl = null;
+  let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, slowEl = null;
   let actorNodes = [], chatKey = '', layoutId = 0, builtLayoutId = -1;
   let errBox = null;
 
@@ -50,7 +50,7 @@ export function mount(ctx) {
         const total = help ? 22 : 16;
         layoutId++;
         return {
-          status: 'play', t: 0, total, time: total, hits: 0, streak: 0, slow: 0, shadow: 0, pen: 0, send: 0, help,
+          status: 'play', t: 0, total, time: total, hits: 0, streak: 0, slow: 0, pen: 0, send: 0, help,
           chat: [CHAT[0]], cNext: 1.5, viewers: 1240, hearts: [], glitter: [], fx: [], layoutId, ...layout(),
         };
       },
@@ -61,7 +61,6 @@ export function mount(ctx) {
             const dt = a.dt * (s.slow > 0 ? 0.4 : 1);
             s.t += a.dt;
             s.slow = Math.max(0, s.slow - a.dt);
-            s.shadow = Math.max(0, s.shadow - a.dt);
             s.time -= dt;
             for (const e of [s.real, ...s.clones]) {
               e.x += e.vx * dt; e.y += e.vy * dt;
@@ -82,7 +81,7 @@ export function mount(ctx) {
             s.send = Math.min(100, (1 - s.time / s.total) * 100 + s.pen);
             if (s.send >= 100 || s.time <= 0) { s.status = 'lose'; s.loseMsg = 'Sändningen gick ut — anden hann skicka!'; }
           }
-          if (a.type === 'tapActor' && s.shadow <= 0 && s.status === 'play') {
+          if (a.type === 'tapActor' && s.status === 'play') {
             ctx.audio.sfx('dart');
             if (a.real) {
               s.hits++; s.streak++;
@@ -92,12 +91,16 @@ export function mount(ctx) {
               if (s.hits >= 5) { s.status = 'win'; ctx.audio.sfx('chime', 3); }
               else { layoutId++; s.layoutId = layoutId; Object.assign(s, layout()); }
             } else {
-              s.streak = 0; s.shadow = 1.5; s.pen += 15; ctx.audio.sfx('frost');
-              const c = s.clones[a.idx] || s.clones[0] || { x: 0.5, y: 0.5 };
-              s.fx.push({ x: c.x, y: c.y, t: 0, txt: '❄' });
+              s.streak = 0; s.pen += 10; ctx.audio.sfx('hurt');
+              const c = s.clones[a.idx] || s.clones[0];
+              if (c) {
+                s.fx.push({ x: c.x, y: c.y, t: 0, txt: 'Fejk! 💨' });
+                c.x = rand(0.18, 0.82); c.y = rand(0.28, 0.72);
+                c.vx = rand(-0.22, 0.22); c.vy = rand(-0.16, 0.16);
+              }
             }
           }
-          if (a.type === 'miss' && s.shadow <= 0 && s.status === 'play') {
+          if (a.type === 'miss' && s.status === 'play') {
             ctx.audio.sfx('dart');
             s.streak = 0;
           }
@@ -112,12 +115,11 @@ export function mount(ctx) {
         heartsEl = el('div', 'ig-hearts');
         fxEl = el('div', 'ig-fx');
         slowEl = el('div', 'ig-slow'); slowEl.hidden = true;
-        frostEl = el('div', 'ig-frost', 'Skuggbannad! ❄'); frostEl.hidden = true;
         const hud = el('div', 'ig-live', '<span class="live-badge">LIVE</span><span class="viewers">👁 <b class="vw">1 240</b> tittare</span>');
         hudRightEl = el('div', 'ig-hud-right', '⏱ 16.0 s   🎯 0/5');
         const send = el('div', 'ig-send', '<div class="lbl" style="color:#fff">KAPA LIVE-SÄNDNINGEN</div><div class="bar"><i></i></div>');
         chatEl = el('div', 'ig-chat');
-        stageEl.append(actorsEl, heartsEl, fxEl, slowEl, frostEl, hud, hudRightEl, send, chatEl);
+        stageEl.append(actorsEl, heartsEl, fxEl, slowEl, hud, hudRightEl, send, chatEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');
@@ -166,7 +168,6 @@ export function mount(ctx) {
             item.node.classList.toggle('help-decoy', !!(s.help && !item.real));
           }
           if (slowEl) slowEl.hidden = !(s.slow > 0);
-          if (frostEl) frostEl.hidden = !(s.shadow > 0);
           if (hudRightEl) hudRightEl.textContent = `⏱ ${Math.max(0, s.time).toFixed(1)} s   🎯 ${s.hits}/5`;
           if (viewersEl) viewersEl.textContent = String(s.viewers).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
           if (sendFill) sendFill.style.width = (s.send || 0) + '%';

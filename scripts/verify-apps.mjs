@@ -145,7 +145,7 @@ await test('Spotify: mount, tilt, ande-störning försök 1, vinst, omstart', as
 await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-andar, vinst, omstart', async () => {
   const fs = await import('node:fs');
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
-  for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-chat', '.ig-hearts', '.ig-fx', '.ig-frost']) {
+  for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-chat', '.ig-hearts', '.ig-fx']) {
     const line = css.split('\n').find((l) => l.includes(sel) && l.includes('{'));
     assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
   }
@@ -190,6 +190,7 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   const { app } = h;
   assert(app.getState().status === 'play' && app.getState().hits === 0, 'startläge');
   assert(app.el.querySelector('.ig-stage') && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat'), 'Live-UI i DOM');
+  assert(!app.el.querySelector('.ig-frost'), 'ingen Skuggbannad-frost i DOM');
   const actors = app.el.querySelectorAll('.ig-actor');
   assert(actors.length >= 3, 'spawnade DOM-andar (äkta + decoys)');
   assert(app.el.querySelector('.ig-actor.real img')?.getAttribute('src')?.includes('swish-spirit.webp'), 'äkta ande använder swish-spirit.webp');
@@ -197,19 +198,15 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   const t0 = app.getState().time;
   pump(30);
   assert(app.getState().time < t0, 'timer tickar ner');
-  // pointerdown på decoy -> frost + straff
+  // pointerdown på decoy -> endast lokal puff + +10% skicka-mätare, ingen Skuggbannad-låsning
   const decoyBtn = app.el.querySelector('.ig-actor.decoy');
   click(decoyBtn, 'pointerdown');
   pump(1);
-  assert(app.getState().shadow > 0 && app.getState().pen === 15, 'decoy ger frost + straff');
-  assert(!app.el.querySelector('.ig-frost').hidden, 'frost-vignett visas');
-  pump(100); // frost tonar bort (1,5 s)
-  // pointerdown på äkta ande 5 gånger
+  assert(!app.getState().shadow && app.getState().pen === 10, 'decoy ger +10% straff utan Skuggbannad-låsning');
+  // pointerdown på äkta ande direkt efter decoy (ingen låsning) 5 gånger
   let guard = 0;
   while (app.getState().status === 'play' && guard++ < 50) {
     pump(1);
-    const s = app.getState();
-    if (s.shadow > 0) { pump(10); continue; }
     const realBtn = app.el.querySelector('.ig-actor.real');
     assert(realBtn, 'äkta DOM-ande finns');
     click(realBtn, 'pointerdown');
@@ -243,25 +240,45 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
 });
 
 // ---------------------------------------------------------------- Candy Crush
-await test('Candy Crush: mount, drag, 3-dragslösning, vinst', async () => {
+await test('Candy Crush: mount, direkt swipe/drag, ogiltig-drag-studs, 3-dragslösning, vinst', async () => {
   const h = await open('candycrush');
   const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/candy-engine.js')).href);
+  const board = h.app.el.querySelector('.cc-board');
   const cells = h.app.el.querySelectorAll('.cc-tile');
   assert(cells.length === 25, '25 brickor');
+  assert(board.style.touchAction === 'none' && board.style.userSelect === 'none', 'touch-action:none & user-select:none på brädet');
   assert(h.app.el.querySelector('.cc-crystal'), 'frusen ande i kristall');
+  // 1) Ogiltigt svep -> studsar tillbaka utan att förbruka drag
+  let invA = -1, invB = -1;
+  for (let i = 0; i < 25 && invA < 0; i++) {
+    if (i === eng.CENTER) continue;
+    for (const nb of eng.neighbors(i)) {
+      if (nb !== eng.CENTER && !eng.isValidSwap(h.app.getState(), i, nb)) { invA = i; invB = nb; break; }
+    }
+  }
+  assert(invA >= 0, 'hittade ogiltigt grannpar för studstest');
+  const idc = (invB % 5) - (invA % 5), idr = Math.floor(invB / 5) - Math.floor(invA / 5);
+  click(cells[invA], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 1 });
+  click(cells[invA], 'pointermove', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
+  click(cells[invA], 'pointerup', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
+  pump(2);
+  assert(h.app.getState().moves === 0 && h.app.getState().bounce?.length === 2, 'ogiltigt svep studsar tillbaka och sparar drag');
+  // 2) Direkt swipe/drag längs 3-dragslösningen -> vinst på exakt 3 drag
   const sol = eng.solve(h.app.getState());
   assert(sol && sol.length >= 1, 'lösning finns');
   const path3 = [];
-  let st = h.app.getState();
-  // följ engine-lösningen drag för drag
   for (let i = 0; i < 3 && h.app.getState().status === 'play'; i++) {
     const mv = eng.solve(h.app.getState());
     if (!mv) break;
-    click(cells[mv[0][0]]); pump(1);
-    click(cells[mv[0][1]]); pump(2);
+    const [a, b] = mv[0];
+    const dc = (b % 5) - (a % 5), dr = Math.floor(b / 5) - Math.floor(a / 5);
+    click(cells[a], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 2 + i });
+    click(cells[a], 'pointermove', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 2 + i });
+    click(cells[a], 'pointerup', { clientX: 100 + dc * 30, clientY: 100 + dr * 30, pointerId: 2 + i });
+    pump(2);
     path3.push(mv[0]);
   }
-  assert(h.app.getState().status === 'win', 'vinst på exakt 3 drag (status=' + h.app.getState().status + ', drag=' + path3.length + ')');
+  assert(h.app.getState().status === 'win', 'vinst på exakt 3 drag via direkt swipe (status=' + h.app.getState().status + ', drag=' + path3.length + ')');
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);

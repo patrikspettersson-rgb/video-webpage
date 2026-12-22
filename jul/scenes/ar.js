@@ -41,7 +41,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   const parts = new Particles();
   const snow = new Snow(40);
   const detector = createFaceDetector();
-  const sp = { yaw: 0, pitch: 5, ty: 40, tp: 5, t: 0, hit: 0, dizzy: 0 };
+  const sp = { yaw: 0, pitch: 5, ty: 40, tp: 5, t: 0, hit: 0, dizzy: 0, hitCooldown: 0 };
   const darts = [];
   let hits = 0, freeze = null, bubble = null, ended = false, last = performance.now(), raf = 0, lineIdx = 0, started = false;
   let frozenCv = null;
@@ -61,8 +61,8 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   const isCam = () => sensors.mode === 'ar' && sensors.hasCamera;
 
   function relocate() {
-    const away = (sensors.yaw + (Math.random() < 0.5 ? -1 : 1) * rand(50, 100) + 360) % 360;
-    sp.ty = away; sp.tp = rand(-8, 22);
+    const away = (sensors.yaw + (Math.random() < 0.5 ? -1 : 1) * rand(65, 110) + 360) % 360;
+    sp.ty = away; sp.tp = rand(-10, 22);
   }
 
   function say(text, ms) {
@@ -113,8 +113,8 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     const p = project(sp.yaw, sp.pitch);
     ctx.audio.sfx('dart');
     darts.push({ x: cv.w / 2, y: cv.h, tx: px, ty: py, t: 0 });
-    if (Math.hypot(px - p.x, py - p.y) < 62) onHit(p);
-    else personCheck(px, py);
+    if (sp.hitCooldown <= 0 && Math.hypot(px - p.x, py - p.y) < 62) onHit(p);
+    else if (sp.hitCooldown <= 0) personCheck(px, py);
   });
 
   function onHit(p) {
@@ -123,7 +123,8 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     parts.burst(p.x, p.y, 70, { up: 120 });
     ctx.audio.sfx('glitter'); ctx.audio.sfx('boom');
     shake(root);
-    if (hits >= 5) { sp.dizzy = 2.2; ctx.audio.sfx('chime', 4); hint.remove(); } else relocate();
+    if (hits >= 5) { sp.dizzy = 2.2; ctx.audio.sfx('chime', 4); hint.remove(); }
+    else { sp.hitCooldown = 1.85; relocate(); }
   }
 
   function finish() {
@@ -170,16 +171,22 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       drawSpiritArt(g, x, y, 50 + k * k * 420, sp.t * 3, { alpha: 1 - Math.max(0, k - 0.75) * 3 });
       if (sp.dizzy <= 0) { parts.burst(w / 2, h * 0.46, 30); finish(); return; }
     } else if (started) {
-      if (Math.abs(shortestAngleDiff(sp.yaw, sp.ty)) < 3 || Math.random() < dt * 0.35) {
+      if (sp.hitCooldown > 0) sp.hitCooldown = Math.max(0, sp.hitCooldown - dt);
+      const fleeing = sp.hitCooldown > 0;
+      if (!fleeing && (Math.abs(shortestAngleDiff(sp.yaw, sp.ty)) < 3 || Math.random() < dt * 0.35)) {
         sp.ty = (sp.yaw + rand(-60, 60) + 360) % 360; sp.tp = rand(-8, 22);
       }
       const dy = shortestAngleDiff(sp.yaw, sp.ty);
-      sp.yaw = (sp.yaw + Math.sign(dy) * Math.min(Math.abs(dy), 28 * dt) + 360) % 360;
-      sp.pitch += (sp.tp - sp.pitch) * dt * 1.5;
+      const spd = fleeing ? 140 : 28;
+      sp.yaw = (sp.yaw + Math.sign(dy) * Math.min(Math.abs(dy), spd * dt) + 360) % 360;
+      sp.pitch += (sp.tp - sp.pitch) * dt * (fleeing ? 4.5 : 1.5);
       const p = project(sp.yaw, sp.pitch);
       const onScreen = p.x > 0 && p.x < w && p.y > 0 && p.y < h && Math.abs(p.dx) < 95;
       if (onScreen) {
-        drawSpiritArt(g, p.x, p.y + Math.sin(sp.t * 3) * 6, 62, sp.t);
+        const sy = p.y + Math.sin(sp.t * 3) * 6;
+        const alpha = fleeing ? 0.35 + 0.35 * Math.abs(Math.sin(sp.t * 24)) : 1;
+        drawSpiritArt(g, p.x, sy, 62, sp.t, { alpha });
+        if (fleeing && Math.random() < dt * 18) parts.burst(p.x, sy, 2, { min: 15, max: 60, size: 3, colors: ['#ffd27a', '#fff', '#7dffb0'] });
       } else {
         // kantpil
         const ex = p.dx > 0 ? w - 28 : 28, ey = clamp(p.y, 90, h - 90);

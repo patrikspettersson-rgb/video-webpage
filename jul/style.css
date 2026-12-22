@@ -102,26 +102,37 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .door-scene.flythrough .gate{opacity:0}
 .door-scene .title,.door-scene .sub{transition:opacity .6s}
 .door-scene .bottom .title,.door-scene .bottom .sub{text-shadow:0 2px 18px #000,0 0 8px #000}
-/* Scen 2 — filmfärd */
+/* Scen 1/3/10 — högtidlig Narnia-typografi & sammetsplakett-knapp */
+.narnia-title{font-family:'Cinzel Decorative','Cinzel','Palatino Linotype',Georgia,serif;letter-spacing:.08em;font-weight:700;background:linear-gradient(180deg,#fff6d1 0%,#f5ce74 36%,#c98c2b 72%,#ffe8a3 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 3px 12px rgba(0,0,0,.92)) drop-shadow(0 0 18px rgba(255,196,86,.35))}
+.narnia-sub{font-family:'Cormorant Garamond','Palatino Linotype',Georgia,serif;font-size:19px;font-weight:600;letter-spacing:.03em;color:#f9edd2;text-shadow:0 2px 12px #000,0 0 6px #000}
+.narnia-divider{display:flex;align-items:center;justify-content:center;gap:10px;width:min(62vw,240px);margin:2px auto 4px;color:#e8be68;font-size:12px;opacity:.9;filter:drop-shadow(0 2px 6px #000)}
+.narnia-divider::before,.narnia-divider::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,#e8be68cc,transparent)}
+.narnia-btn{position:relative;border-radius:10px;padding:15px 28px;font-family:'Cinzel','Palatino Linotype',Georgia,serif;font-size:16px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#ffe6a3;background:radial-gradient(ellipse at 50% 45%,#6e1624 0%,#3a0a14 58%,#160b1c 100%);border:2px solid #d4a64a;box-shadow:0 0 0 4px rgba(18,12,24,.75),0 0 0 5px rgba(212,166,74,.6),0 10px 30px rgba(0,0,0,.85),inset 0 0 24px rgba(255,198,90,.28);text-shadow:0 2px 8px #000,0 0 12px rgba(255,210,122,.45);transition:transform .14s ease,box-shadow .2s ease}
+.narnia-btn::before{content:"";position:absolute;inset:4px;border:1px solid rgba(255,222,148,.48);border-radius:6px;pointer-events:none}
+.narnia-btn:active{transform:scale(.96);box-shadow:0 0 0 4px rgba(18,12,24,.85),0 0 0 5px rgba(212,166,74,.7),0 4px 16px rgba(0,0,0,.9),inset 0 0 32px rgba(255,210,122,.45)}
+/* Scen 2 — kontinuerlig skogsvandring & jordade lyktor */
 .forest{background:#03060f}
-.f-bg{position:absolute;inset:-6%;background-size:cover;background-position:center;will-change:transform;transition:transform .12s linear}
-.f-fir{position:absolute;top:30%;bottom:-10%;width:42%;background:linear-gradient(#02060cf2,#010308);will-change:transform;transform-origin:50% 100%}
+.f-bg{position:absolute;inset:-6%;background-size:cover;background-position:center;will-change:transform,opacity}
+.f-fog{position:absolute;inset:0;background:radial-gradient(ellipse 36% 24% at 50% 66%,rgba(255,216,136,.22),rgba(18,28,54,.18) 45%,transparent 78%);pointer-events:none;z-index:2}
+.f-fir{position:absolute;top:24%;bottom:-10%;width:44%;background:linear-gradient(#02060cf5,#010308);will-change:transform,opacity;transform-origin:50% 100%;z-index:16;pointer-events:none}
 .f-fir.l{left:-14%;clip-path:polygon(0 0,40% 12%,22% 30%,58% 46%,34% 62%,80% 82%,100% 100%,0 100%)}
 .f-fir.r{right:-14%;clip-path:polygon(100% 0,60% 12%,78% 30%,42% 46%,66% 62%,20% 82%,0 100%,100% 100%)}
-.f-glade{position:absolute;inset:-4%;background-size:cover;background-position:center;opacity:0;will-change:transform,opacity;pointer-events:none}
-.f-flame{position:absolute;width:34vmin;height:34vmin;margin:-17vmin 0 0 -17vmin;border-radius:50%;background:radial-gradient(circle,#fff0b8ee 0,#ffc65acc 18%,#ffa21f55 42%,#0000 70%);mix-blend-mode:screen;opacity:0;pointer-events:none}
-.f-frame{position:absolute;left:0;right:0;top:calc(var(--sat) + 6%);z-index:20;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0 20px;text-align:center;pointer-events:none;perspective:900px}
-.mem-slot{position:relative;width:min(80vw,340px);height:42vh}
-.mem-wrap{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform,opacity;opacity:0}
-.mem-glow{position:absolute;inset:-14%;background:radial-gradient(ellipse at 50% 50%,#ffc65aaa 0,#ffa21f55 40%,#0000 70%);filter:blur(10px)}
-.mem-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-mask-image:radial-gradient(ellipse 74% 72% at 50% 50%,#000 54%,rgba(0,0,0,.6) 76%,transparent 100%);mask-image:radial-gradient(ellipse 74% 72% at 50% 50%,#000 54%,rgba(0,0,0,.6) 76%,transparent 100%);filter:drop-shadow(0 0 18px #ffb53c88)}
-.mem-txt{opacity:0;text-shadow:0 2px 14px #5a2e00,0 0 8px #000}
-.mem-txt h2{margin:0 0 4px;font-size:22px;color:var(--gold)}
-.mem-txt .cap{font-style:italic;font-size:14px;margin-bottom:4px;color:#ffe9b8}
-.mem-txt p{margin:0;max-width:330px;line-height:1.35}
+.f-lamps,.f-mem-layer{position:absolute;inset:0;pointer-events:none}
+.f-lamps{z-index:8}.f-mem-layer{z-index:10}
+.narnia-lamp{position:absolute;width:min(34vw,145px);aspect-ratio:220/900;transform-origin:50% 100%;will-change:transform,opacity;pointer-events:none}
+.lamp-img{position:relative;z-index:2;width:100%;height:100%;object-fit:contain;display:block;mix-blend-mode:normal;filter:drop-shadow(0 6px 14px rgba(0,0,0,.75))}
+.lamp-snow{position:absolute;left:50%;bottom:-3%;width:155%;height:8%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at 50% 45%,#f4f8ff 0%,#cfdcf2 52%,rgba(160,182,220,0) 78%);z-index:1}
+.lamp-pool{position:absolute;left:50%;bottom:-5%;width:270%;height:11%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at 50% 50%,rgba(255,204,108,.65) 0%,rgba(255,168,54,.30) 48%,transparent 76%);mix-blend-mode:screen;z-index:3}
+.lamp-flame{position:absolute;left:50%;top:22%;width:130%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,#fff2c2e6 0,#ffc65aaa 22%,#ffa21f44 50%,transparent 74%);mix-blend-mode:screen;z-index:4;pointer-events:none}
+.mem-orbit-wrap{position:absolute;width:min(52vw,210px);aspect-ratio:4/3;transform-origin:50% 50%;will-change:transform,opacity;pointer-events:none}
+.mem-glow{position:absolute;inset:-18%;background:radial-gradient(ellipse at 50% 50%,#ffc65a99 0,#ffa21f44 45%,transparent 74%);filter:blur(12px)}
+.mem-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-mask-image:radial-gradient(ellipse 68% 64% at 50% 50%,#000 28%,rgba(0,0,0,.72) 50%,rgba(0,0,0,.20) 72%,transparent 94%);mask-image:radial-gradient(ellipse 68% 64% at 50% 50%,#000 28%,rgba(0,0,0,.72) 50%,rgba(0,0,0,.20) 72%,transparent 94%);filter:drop-shadow(0 0 18px #ffb53c66)}
+.mem-txt{position:absolute;left:0;right:0;bottom:calc(var(--sab) + 58px);z-index:26;padding:0 24px;text-align:center;pointer-events:none;transition:opacity .25s}
+.mem-txt h2{margin:0 0 4px;font-size:21px}
+.mem-txt p{margin:0 auto;max-width:330px;line-height:1.35}
 .f-ctl{position:absolute;left:10px;bottom:calc(var(--sab) + 12px);z-index:40;display:flex;gap:8px;opacity:.55}
 .f-ctl button{width:38px;height:38px;border-radius:50%;border:1px solid #fff4;background:#0007;color:#fff;font-size:16px;backdrop-filter:blur(6px)}
-.f-intro{position:absolute;left:0;right:0;bottom:16%;text-align:center;padding:0 24px;transition:opacity .8s;z-index:15;opacity:0}
+.f-intro{position:absolute;left:0;right:0;bottom:16%;text-align:center;padding:0 24px;transition:opacity .8s;z-index:25;opacity:0;pointer-events:none}
 /* Scen 3 — julhälsning */
 .gift-scene{z-index:1}
 .gift-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 55%,#0000 30%,#000a 100%)}
@@ -174,11 +185,13 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ig-fx-item{position:absolute;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 10px #000;transform:translate(-50%,-50%);will-change:transform,opacity;pointer-events:none}
 .ig-glitter{position:absolute;width:8px;height:8px;border-radius:50%;background:radial-gradient(circle,#fff,#ffd27a);box-shadow:0 0 10px #ffd27a;pointer-events:none}
 .ig-slow{position:absolute;inset:0;background:#7ab8ff22;z-index:4;pointer-events:none}
-.ig-frost{position:absolute;inset:0;background:radial-gradient(circle,#bfe6ff99,#dff1ffdd);z-index:6;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#0a3a6a;pointer-events:none}
 .ig-err{position:absolute;left:12px;right:12px;top:50%;transform:translateY(-50%);z-index:50;background:#7a1018ee;color:#fff;padding:12px 16px;border-radius:14px;font-size:14px;font-weight:700;text-align:center}
 .sp-wrap{position:absolute;inset:0}
-.cc-board{background:#0007;border-radius:22px;padding:8px;backdrop-filter:blur(6px)}
-.cc-tile{position:relative;border:0;border-radius:16px;color:#fff;font-size:34px;padding:0;background:radial-gradient(circle at 32% 26%,#fff9,#fff2 28%,#0003 100%),#ffffff18;box-shadow:inset 0 -5px 8px #0006,inset 0 3px 5px #fff6,0 4px 8px #0006;text-shadow:0 3px 4px #0008;transition:transform .15s,background .15s}
+.cc-board{background:#0007;border-radius:22px;padding:8px;backdrop-filter:blur(6px);touch-action:none;user-select:none;-webkit-user-select:none}
+.cc-tile{position:relative;border:0;border-radius:16px;color:#fff;font-size:34px;padding:0;background:radial-gradient(circle at 32% 26%,#fff9,#fff2 28%,#0003 100%),#ffffff18;box-shadow:inset 0 -5px 8px #0006,inset 0 3px 5px #fff6,0 4px 8px #0006;text-shadow:0 3px 4px #0008;transition:transform .17s cubic-bezier(.2,.9,.3,1),background .15s;touch-action:none}
+.cc-tile.cc-lifted{z-index:5;transition:none;box-shadow:0 0 18px #ffd27acc,inset 0 3px 8px #fff9;transform:scale(1.12)}
+.cc-tile.cc-match{animation:ccdrop .26s ease-out}
+@keyframes ccdrop{0%{transform:translateY(-14px) scale(1.08);filter:brightness(1.4)}100%{transform:none;filter:none}}
 .cc-crystal{position:absolute;left:50%;top:50%;width:36%;aspect-ratio:1;transform:translate(-50%,-50%);object-fit:contain;mix-blend-mode:screen;pointer-events:none;filter:drop-shadow(0 0 10px #9fe4ff) drop-shadow(0 0 22px #7ad7ffaa);opacity:.95}
 .cc-crystal::after{content:""}
 .sw-row.brass{background:linear-gradient(145deg,#6b4a1c88,#1d1208cc);border:1px solid #d9a94c88;box-shadow:inset 0 1px 0 #ffe9a866,0 4px 12px #0008}
