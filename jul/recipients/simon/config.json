@@ -1,0 +1,54 @@
+{
+  "name": "Simon",
+  "doorGreeting": "God Jul Simon",
+  "forestIntro": "Gå längs stigen och tänd minnena, en lykta i taget.",
+  "giftHeadline": "En julklapp till Simon",
+  "giftSubtext": "Något glittrar i snön… Ta emot din jul-Swish!",
+  "winHeadline": "Fångad! God Jul Simon!",
+  "winMessage": "Din jul-Swish är på väg — kolla din riktiga Swish-app. God Jul!",
+  "webhookUrl": "",
+  "lamps": [
+    {
+      "title": "Lykta 1 — Minnen",
+      "text": "Här börjar vandringen — redigera gärna den här texten.",
+      "photos": [
+        {
+          "src": "photos/photo-01.webp",
+          "caption": ""
+        },
+        {
+          "src": "photos/photo-04.webp",
+          "caption": ""
+        }
+      ]
+    },
+    {
+      "title": "Lykta 2 — Äventyr",
+      "text": "Mitt i skogen finns de bästa stunderna — redigera gärna.",
+      "photos": [
+        {
+          "src": "photos/photo-02.webp",
+          "caption": ""
+        },
+        {
+          "src": "photos/photo-05.webp",
+          "caption": ""
+        }
+      ]
+    },
+    {
+      "title": "Lykta 3 — Tillsammans",
+      "text": "Och tillsammans är det bäst — redigera gärna.",
+      "photos": [
+        {
+          "src": "photos/photo-03.webp",
+          "caption": ""
+        },
+        {
+          "src": "photos/photo-06.webp",
+          "caption": ""
+        }
+      ]
+    }
+  ]
+}
