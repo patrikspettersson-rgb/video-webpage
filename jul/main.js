@@ -127,8 +127,7 @@ function sceneForest() {
   const tl = buildTimeline(lamps);
   const total = tl.length;
   let idx = 0, t = 0, paused = false, alive = true, raf = 0, last = performance.now(), built = -1;
-  let gOp = 0, gZoom = 0, wrap = null, slot = null, txt = null, 
-
+  let gOp = 0, gZoom = 0, wrap = null, slot = null, txt = null, puffedOut = false, puffedIn = false, born = false;
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
   const flamePos = () => { const r = flame.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
