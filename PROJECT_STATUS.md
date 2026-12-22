@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-17 23:28 CET
+- **Senast uppdaterad:** 2026-12-22 01:35 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `8088a55` — ORDER #001: Ny spelmekanik i Fas 1 (Glöggpilar & Rimfrost-slalom)
+- **Senaste commit:** `f7b60c6` — Fas 2 (ORDER #005): Skarpa julkortet /jul/ — Narnia-lyktor, AR+ansiktszoom, Jul-OS & 3-lagers Swish-kassaskåp
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 1 (Ny spelmekanik i Greybox — Glöggpilar, Rimfroststråle, Värmehinder & Swish-portal):** Implementerad i `ar-test/`, lokalt verifierad i 2D-soffläge och redo för mobiltest på GitHub Pages.
+- **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #001 (Fas 1: Glöggpilar & Rimfrost-slalom)
+- **Senaste hanterade order:** ORDER #005 (Fas 2: Skarpa /jul/ med Simon & Mathilda, Narnia-lyktor, AR+ansiktszoom, Jul-OS & 3-lagers Swish-kugghjul)
 
 ## Fas-checklista (enligt SPEC.md)
 
@@ -26,12 +26,12 @@
 
 ```json
 {
-  "totalStages": 3,
+  "sectorLimit": 70,
+  "focusTolerance": 8,
+  "focusShiftCount": 1,
+  "hitsToCapture": 7,
   "dartSpeed": 4,
-  "calmPerHit": 32,
-  "frostDuration": 14,
-  "towElasticity": 22,
-  "obstacleCount": 5
+  "msgTimerSec": 8
 }
 ```
 
