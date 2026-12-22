@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-22 23:12 CET
+- **Senast uppdaterad:** 2026-12-22 23:32 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** ORDER #009 — Zoom-Through skog med inmålade lyktor, flödande 6×6 Jul-Crush & rappare Instagram Live
+- **Senaste commit:** ORDER #010 — 2-lagers djupzoomande Swish-kassaskåp med kuggkoppling & låspinne
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #009 implementerad och verifierad (`node --check`, `verify-candy.mjs`, `verify-apps.mjs` 5/5 OK).
+- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #010 implementerad och verifierad (`node --check`, `verify-swish.mjs`, `verify-candy.mjs`, `verify-apps.mjs` 5/5 OK).
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/jul/?to=simon
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #009 (Zoom-Through skogsvandring med inmålade lyktor, 6×6 Jul-Crush med kaskad/issköld/900ms-watchdog, Instagram glöggpil/kombo/chatt)
+- **Senaste hanterade order:** ORDER #010 (2-lagers Swish-kassaskåp: inåt-kuggkoppling i Lager 1, sluten cirkel + flyttbar mässings-låspinne i Lager 2, fingerdrag + knappkontroller, bevarad elastisk Swish-final)
 
 ## Fas-checklista (enligt SPEC.md)
 

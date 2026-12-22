@@ -355,16 +355,40 @@ await test('Inställningar: mount, reglage, hand, vinst, förlust/omstart', asyn
 });
 
 // ---------------------------------------------------------------- Swish
-await test('Swish: mount, 3 kugghjul, drag, vinst, omstart', async () => {
+await test('Swish: mount, 2-lagers kugghjul, låspinne, drag, vinst, omstart', async () => {
   const h = await open('swish');
   const { app } = h;
+  const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/swish-engine.js')).href);
+
+  // Lager 1: lös via dispatch/knappar
   let guard = 0;
-  while (app.getState().phase === 'safe' && guard++ < 6000) {
-    const s = app.getState();
-    if (!s.zooming) tapAt(app, 0.5, 0.4);
+  while (app.getState().layer === 0 && !app.getState().zooming && guard++ < 15) {
+    const opt = eng.nextOptimalStep(app.getState());
+    app.dispatch({ type: 'turn', ring: opt.ring, dir: opt.dir });
+    pump(2);
+  }
+  assert(app.getState().zooming, 'Lager 1 löst -> zoom till Lager 2');
+  pump(70); // ~1.1 s zoom
+  assert(app.getState().layer === 1 && !app.getState().zooming, 'Lager 2 aktivt efter zoom');
+
+  // Lager 2: vrid ring 0 till kl. 12, lås pinne, testa spärr på låst ring, lös övriga 2
+  while (app.getState().rings[0] !== 0 && guard++ < 30) {
+    app.dispatch({ type: 'turn', ring: 0, dir: -1 });
     pump(1);
   }
-  assert(app.getState().phase === 'slide' && app.getState().layer === 3, 'alla 3 lager öppnade (layer=' + app.getState().layer + ')');
+  click(app.el.querySelector('.sw-pin-btn'));
+  pump(1);
+  assert(app.getState().pinnedRing === 0, 'låspinne låst via UI-knapp');
+  app.dispatch({ type: 'turn', ring: 0, dir: 1 });
+  assert(app.getState().rings[0] === 0 && app.getState().shakeRing === 0, 'låst ring skakar utan att vridas');
+
+  while (app.getState().phase === 'safe' && guard++ < 40) {
+    const opt = eng.nextOptimalStep(app.getState());
+    app.dispatch({ type: 'turn', ring: opt.ring, dir: opt.dir });
+    pump(1);
+  }
+  assert(app.getState().phase === 'slide' && app.getState().layer === 2, 'båda lagren öppnade (layer=' + app.getState().layer + ')');
+
   // elastisk dragning
   const knob = app.el.querySelector('.sl-knob');
   click(knob, 'pointerdown', { clientX: 10, pointerId: 1 });
@@ -374,12 +398,14 @@ await test('Swish: mount, 3 kugghjul, drag, vinst, omstart', async () => {
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);
-  // omstart: tryck fel på lager 1 några gånger
+
+  // omstart + Nisse-hjälp efter 14 vrid
   const r = await open('swish');
-  r.app.dispatch({ type: 'tick', dt: 0.6 });
-  r.app.dispatch({ type: 'tap' });
+  for (let i = 0; i < 14; i++) {
+    r.app.dispatch({ type: 'turn', ring: 2, dir: i % 2 === 0 ? 1 : -1 });
+  }
   pump(2);
-  assert(r.app.getState().misses >= 0, 'miss hanteras utan krasch');
+  assert(!r.app.el.querySelector('.nisse').hidden, 'Nisse-hjälp tänds efter 14 vrid');
   finish(r);
 });
 

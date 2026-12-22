@@ -227,3 +227,20 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .app.fullbody .app-body{position:absolute;inset:0;display:flex;flex-direction:column}
 .app.fullbody .app-head{position:relative;z-index:6;pointer-events:none}
 .app-body canvas.fill{touch-action:none}
+/* Swish kassaskåp */
+.sw-hint{position:absolute;left:14px;right:14px;top:calc(var(--sat) + 6px);z-index:8;text-align:center;font-size:14px;font-weight:700;color:#fff7df;background:#091c14cc;border:1px solid #ffd27a44;border-radius:14px;padding:8px 12px;text-shadow:0 1px 4px #000;pointer-events:none;transition:border-color .2s,color .2s}
+.sw-hint.warn{color:#ffd27a;border-color:#ff7a59;background:#2a100acc}
+.sw-controls{position:absolute;left:14px;right:14px;bottom:calc(var(--sab) + 18px);z-index:9;display:flex;flex-direction:column;gap:10px;align-items:center}
+.sw-tabs{display:flex;gap:8px;width:min(100%,360px)}
+.sw-tab{flex:1;padding:10px 8px;border-radius:14px;border:1px solid #ffffff33;background:#0d2419cc;color:#e4f5ec;font-size:14px;font-weight:700;cursor:pointer;transition:transform .12s,border-color .15s,background .15s}
+.sw-tab.active{border-color:#ffd27a;background:#1a422ecc;box-shadow:0 0 12px #ffd27a55;color:#fff}
+.sw-tab.aligned{border-color:#3fd783;color:#9effc5}
+.sw-tab.pinned{border-color:#ffd27a;background:#4a330acc;color:#ffe6a3}
+.sw-actions{display:flex;gap:10px;width:min(100%,360px);align-items:center;justify-content:center}
+.sw-brass{flex:1;padding:13px 14px;border-radius:16px;border:1px solid #e6b85c;background:linear-gradient(180deg,#ffe092,#c88b28);color:#2a1600;font-size:16px;font-weight:800;box-shadow:0 4px 16px #0008,inset 0 1px 0 #fff8;cursor:pointer}
+.sw-brass:active,.sw-tab:active,.sw-pin-btn:active{transform:scale(.95)}
+.sw-pin-btn{padding:12px 12px;border-radius:16px;border:1px solid #ffd27a;background:#3a2808dd;color:#ffe6a3;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.sw-pin-btn:disabled{opacity:.42;cursor:default;border-color:#ffffff33}
+.sw-pin-btn.pinned{background:linear-gradient(180deg,#ffe092,#c88b28);color:#2a1600}
+.sw-tab.help-glow,.sw-brass.help-glow,.sw-pin-btn.help-glow{box-shadow:0 0 18px #3fd783ee,0 0 0 2px #3fd783;animation:pulse 1.1s infinite}
+
