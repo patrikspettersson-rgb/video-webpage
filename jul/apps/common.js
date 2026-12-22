@@ -9,7 +9,7 @@
  *   state.status: 'play' | 'lose' | 'win';  state.loseMsg valfri replik.
  *   Action {type:'tick', dt} skickas varje bildruta.
  */
-import { el } from '../util.js';
+import { el, assetUrl } from '../util.js';
 
 const TAUNTS = [
   'Hihi! Där fick du inte fatt i mig!',
@@ -19,8 +19,9 @@ const TAUNTS = [
   'Försök igen, om du törs! 👻',
 ];
 
-export function createApp({ ctx, title, init, reduce, render, setup, extraHead = '' }) {
-  const root = el('div', 'app');
+export function createApp({ ctx, title, init, reduce, render, setup, extraHead = '', bg = '', fullBody = false }) {
+  const root = el('div', 'app' + (fullBody ? ' fullbody' : ''));
+  if (bg) root.style.backgroundImage = `url(${assetUrl(bg)})`;
   const head = el('div', 'app-head', `<span>${title}</span><span class="hx">${extraHead}</span>`);
   const body = el('div', 'app-body');
   root.append(head, body);
@@ -93,6 +94,9 @@ export function createApp({ ctx, title, init, reduce, render, setup, extraHead =
 
   return {
     el: root,
+    /** För tester/Fas 4 (WebSocket): läs state och skicka actions utifrån. */
+    getState: () => state,
+    dispatch,
     destroy() {
       alive = false;
       cancelAnimationFrame(raf);

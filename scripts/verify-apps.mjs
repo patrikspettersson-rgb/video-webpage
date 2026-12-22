@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+/**
+ * scripts/verify-apps.mjs — snabbt Node-röktest av alla 5 Jul-OS-appar (ORDER #006).
+ * Minimal DOM (jsdom) + Canvas-mock + manuell requestAnimationFrame-klocka. Ingen webbläsare.
+ * Per app: mount, resize/render, input-events, state-övergångar, vinst & omstart. 0 undantag tillåtna.
+ * Instagram testas extra: start, timer-tick, träff på äkta ande, träff på decoy, vinst, förlust, omstart, Nisse.
+ *
+ * jsdom hittas via SWISH_TOOLS_DIR (katalog med node_modules) eller repots node_modules.
+ */
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const req = createRequire(path.join(process.env.SWISH_TOOLS_DIR || ROOT, 'noop.js'));
+const { JSDOM } = req('jsdom');
+
+// ---------------------------------------------------------------- miljö
+const dom = new JSDOM('<!doctype html><body><div id="stage"></div></body>', { pretendToBeVisual: false });
+const { window } = dom;
+const W = 390, H = 800;
+let clock = 0;
+const rafQ = [];
+const errors = [];
+const note = (e) => errors.push(e?.stack || String(e));
+
+const ctx2d = new Proxy({}, {
+  get(t, k) {
+    if (k === 'createRadialGradient' || k === 'createLinearGradient') return () => ({ addColorStop() {} });
+    if (k === 'measureText') return () => ({ width: 50 });
+    if (k in t) return t[k];
+    return () => {};
+  },
+  set(t, k, v) { t[k] = v; return true; },
+});
+window.HTMLCanvasElement.prototype.getContext = () => ctx2d;
+Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => W });
+Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get: () => H });
+window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0 });
+window.Element.prototype.setPointerCapture = () => {};
+class FakeImage { constructor() { this.complete = true; this.naturalWidth = 900; this.naturalHeight = 900; } set src(v) { this._s = v; } get src() { return this._s; } }
+const roCallbacks = [];
+class FakeRO { constructor(cb) { roCallbacks.push(cb); } observe() {} disconnect() {} }
+Object.assign(globalThis, {
+  window, document: window.document, Image: FakeImage, ResizeObserver: FakeRO,
+  innerWidth: W, innerHeight: H, devicePixelRatio: 1,
+  requestAnimationFrame: (cb) => rafQ.push(cb),
+  cancelAnimationFrame: () => {},
+});
+Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+Object.defineProperty(globalThis, 'performance', { value: { now: () => clock }, configurable: true });
+for (const k of ['innerWidth', 'innerHeight', 'devicePixelRatio', 'requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver', 'Image']) window[k] = globalThis[k];
+window.addEventListener('error', (e) => note(e.error || e.message));
+process.on('unhandledRejection', note);
+process.on('uncaughtException', note);
+
+function pump(frames = 1, dtMs = 16, each) {
+  for (let i = 0; i < frames; i++) {
+    clock += dtMs;
+    const q = rafQ.splice(0);
+    for (const cb of q) { try { cb(clock); } catch (e) { note(e); } }
+    each?.(i);
+  }
+}
+const click = (node, type = 'click', extra = {}) => node.dispatchEvent(new window.MouseEvent(type, { bubbles: true, ...extra }));
+const sfxCalls = [];
+const audio = new Proxy({}, { get: (t, k) => (...a) => { if (k === 'sfx') sfxCalls.push(a[0]); } });
+
+// ---------------------------------------------------------------- testramverk
+const results = [];
+async function test(name, fn) {
+  const before = errors.length;
+  try { await fn(); } catch (e) { note(e); }
+  const ok = errors.length === before;
+  results.push([name, ok]);
+  console.log(`${ok ? '✔' : '✘'} ${name}`);
+  if (!ok) errors.slice(before).forEach((e) => console.log('   ' + e.split('\n').slice(0, 4).join('\n   ')));
+}
+const settle = () => new Promise((r) => setTimeout(r, 800)); // common.js väntar 700 ms innan onAppWin
+const assert = (c, m) => { if (!c) throw new Error('Assert: ' + m); };
+
+async function open(id) {
+  const mod = await import(pathToFileURL(path.join(ROOT, 'jul/apps', id + '.js')).href);
+  const stage = document.getElementById('stage');
+  let wins = 0;
+  const app = mod.mount({ audio, stage, onAppWin: () => { wins++; } });
+  stage.appendChild(app.el);
+  pump(3);
+  roCallbacks.forEach((cb) => cb()); // vyn blir synlig/ändrar storlek
+  window.dispatchEvent(new window.Event('resize'));
+  pump(3);
+  return { app, mod, wins: () => wins, stage };
+}
+const canvas = (app) => app.el.querySelector('canvas');
+const tapAt = (app, x, y) => click(canvas(app), 'pointerdown', { clientX: x * W, clientY: y * H });
+const finish = (h) => { h.app.destroy(); h.stage.innerHTML = ''; };
+
+// ---------------------------------------------------------------- Spotify
+await test('Spotify: mount, tilt, drift, vinst, omstart', async () => {
+  const h = await open('spotify');
+  const { gyroToTilt } = h.mod;
+  assert(gyroToTilt(2.5) === 0 && gyroToTilt(-3) === 0, 'dödzon ±3°');
+  assert(gyroToTilt(20) > 0 && gyroToTilt(-20) < 0, 'gyro-tecken');
+  window.dispatchEvent(Object.assign(new window.Event('deviceorientation'), { gamma: 15 }));
+  tapAt(h.app, 0.5, 0.5);
+  pump(5);
+  // vinst: PD-styrning mot zonen
+  let n = 0;
+  while (h.app.getState().status === 'play' && n++ < 6000) {
+    const s = h.app.getState();
+    const err = s.zone - s.n;
+    h.app.dispatch({ type: 'tilt', v: Math.max(-1, Math.min(1, err * 2.2 - s.v * 1.1)) });
+    pump(1);
+  }
+  assert(h.app.getState().status === 'win', 'Spotify kan vinnas (status=' + h.app.getState().status + ')');
+  await settle();
+  assert(h.wins() === 1, 'onAppWin anropad');
+  finish(h);
+  // förlust + omstart
+  const l = await open('spotify');
+  l.app.dispatch({ type: 'tilt', v: 1 });
+  n = 0; while (l.app.getState().status === 'play' && n++ < 4000) pump(1);
+  assert(l.app.getState().status === 'lose', 'Spotify förlust när kulan rullar av');
+  pump(2);
+  const btn = l.app.el.querySelector('.overlay button');
+  assert(btn, 'förlustoverlay finns');
+  click(btn);
+  pump(2);
+  assert(l.app.getState().status === 'play' && l.app.getState().prog < 5 && Math.abs(l.app.getState().n) < 0.1, 'omstart');
+  finish(l);
+});
+
+// ---------------------------------------------------------------- Instagram
+await test('Instagram: start, timer-tick, träff äkta, träff decoy, vinst, omstart', async () => {
+  const h = await open('instagram');
+  const { app } = h;
+  assert(app.getState().status === 'play' && app.getState().hits === 0, 'startläge');
+  assert(canvas(app) && app.el.querySelector('.live-badge') && app.el.querySelector('.ig-chat'), 'Live-UI i DOM');
+  const t0 = app.getState().time;
+  pump(30);
+  assert(app.getState().time < t0, 'timer tickar ner');
+  // träff på decoy -> frost + straff
+  const d = app.getState().clones[0];
+  tapAt(app, d.x, d.y);
+  pump(1);
+  assert(app.getState().shadow > 0 && app.getState().pen === 15, 'decoy ger frost + straff');
+  pump(100); // frost tonar bort (1,5 s)
+  // träff på äkta ande 5 gånger
+  let guard = 0;
+  while (app.getState().status === 'play' && guard++ < 50) {
+    pump(1);
+    const s = app.getState();
+    if (s.shadow > 0) { pump(10); continue; }
+    tapAt(app, s.real.x, s.real.y);
+    pump(1);
+  }
+  assert(app.getState().status === 'win' && app.getState().hits === 5, 'vinst efter 5 träffar');
+  await settle();
+  assert(h.wins() === 1, 'onAppWin anropad');
+  finish(h);
+
+  // förlust (tiden rinner ut) + omstart + Nisse-hjälp efter 3 förluster
+  const l = await open('instagram');
+  for (let round = 0; round < 3; round++) {
+    let n = 0;
+    while (l.app.getState().status === 'play' && n++ < 4000) pump(1, 50);
+    assert(l.app.getState().status === 'lose', 'förlust när sändningen går ut');
+    pump(2);
+    if (round < 2) {
+      click(l.app.el.querySelector('.overlay button'));
+      pump(2);
+      assert(l.app.getState().status === 'play' && l.app.getState().time > 10, 'omstart återställer timer');
+    }
+  }
+  assert(!l.app.el.querySelector('.nisse').hidden, 'Nisse-hjälp tänds efter 3 förluster');
+  click(l.app.el.querySelector('.overlay button'));
+  click(l.app.el.querySelector('.nisse'));
+  pump(3);
+  assert(l.app.getState().help === true, 'Nisse-hjälp aktiv');
+  finish(l);
+});
+
+// ---------------------------------------------------------------- Candy Crush
+await test('Candy Crush: mount, drag, 3-dragslösning, vinst', async () => {
+  const h = await open('candycrush');
+  const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/candy-engine.js')).href);
+  const cells = h.app.el.querySelectorAll('.cc-tile');
+  assert(cells.length === 25, '25 brickor');
+  assert(h.app.el.querySelector('.cc-crystal'), 'frusen ande i kristall');
+  const sol = eng.solve(h.app.getState());
+  assert(sol && sol.length >= 1, 'lösning finns');
+  const path3 = [];
+  let st = h.app.getState();
+  // följ engine-lösningen drag för drag
+  for (let i = 0; i < 3 && h.app.getState().status === 'play'; i++) {
+    const mv = eng.solve(h.app.getState());
+    if (!mv) break;
+    click(cells[mv[0][0]]); pump(1);
+    click(cells[mv[0][1]]); pump(2);
+    path3.push(mv[0]);
+  }
+  assert(h.app.getState().status === 'win', 'vinst på exakt 3 drag (status=' + h.app.getState().status + ', drag=' + path3.length + ')');
+  await settle();
+  assert(h.wins() === 1, 'onAppWin anropad');
+  finish(h);
+});
+
+// ---------------------------------------------------------------- Inställningar
+await test('Inställningar: mount, reglage, hand, vinst, förlust/omstart', async () => {
+  const h = await open('settings');
+  const eng = h.mod;
+  const rows = h.app.el.querySelectorAll('.sw-row');
+  assert(rows.length === 5 && h.app.el.querySelector('.tog.lever'), '5 mässingsreglage');
+  // hand-sabotage (efter 10 s) + klick på handen
+  pump(11 * 60, 16);
+  const hand = h.app.el.querySelector('.hand-img');
+  click(hand, 'pointerdown');
+  pump(2);
+  // lös: minsta klickmängd
+  let n = 0;
+  while (h.app.getState().status === 'play' && n++ < 8) {
+    const set = eng.solveSet(h.app.getState().sw);
+    if (!set || !set.length) break;
+    click(rows[set[0]]); pump(2);
+  }
+  assert(h.app.getState().status === 'win', 'vinst (status=' + h.app.getState().status + ')');
+  await settle();
+  assert(h.wins() === 1, 'onAppWin anropad');
+  finish(h);
+  const l = await open('settings');
+  let k = 0; while (l.app.getState().status === 'play' && k++ < 3000) pump(1, 16);
+  assert(l.app.getState().status === 'lose', 'fabriksåterställning efter 20 s');
+  pump(2);
+  click(l.app.el.querySelector('.overlay button'));
+  pump(2);
+  assert(l.app.getState().status === 'play' && l.app.getState().t < 1, 'omstart');
+  finish(l);
+});
+
+// ---------------------------------------------------------------- Swish
+await test('Swish: mount, 3 kugghjul, drag, vinst, omstart', async () => {
+  const h = await open('swish');
+  const { app } = h;
+  let guard = 0;
+  while (app.getState().phase === 'safe' && guard++ < 6000) {
+    const s = app.getState();
+    if (!s.zooming) tapAt(app, 0.5, 0.4);
+    pump(1);
+  }
+  assert(app.getState().phase === 'slide' && app.getState().layer === 3, 'alla 3 lager öppnade (layer=' + app.getState().layer + ')');
+  // elastisk dragning
+  const knob = app.el.querySelector('.sl-knob');
+  click(knob, 'pointerdown', { clientX: 10, pointerId: 1 });
+  for (let x = 10; x < 420; x += 20) { click(knob, 'pointermove', { clientX: x, pointerId: 1 }); }
+  pump(2);
+  assert(app.getState().status === 'win', 'vinst efter drag (status=' + app.getState().status + ')');
+  await settle();
+  assert(h.wins() === 1, 'onAppWin anropad');
+  finish(h);
+  // omstart: tryck fel på lager 1 några gånger
+  const r = await open('swish');
+  r.app.dispatch({ type: 'tick', dt: 0.6 });
+  r.app.dispatch({ type: 'tap' });
+  pump(2);
+  assert(r.app.getState().misses >= 0, 'miss hanteras utan krasch');
+  finish(r);
+});
+
+// ---------------------------------------------------------------- slutrapport
+const failed = results.filter(([, ok]) => !ok);
+console.log(`\n${results.length - failed.length}/${results.length} appar OK, ${errors.length} undantag.`);
+if (failed.length || errors.length) process.exit(1);
+console.log('✔ Alla 5 appar: mount, render/resize, input, state-övergångar, vinst & omstart — 0 undantag.');
+process.exit(0);

@@ -4,7 +4,7 @@
  */
 import { SensorController } from '../ar-test/sensors.js';
 import { AudioDirector } from './audio.js';
-import { el, fullCanvas, drawSpirit, Particles, Snow, shake, sleep } from './util.js';
+import { el, drawSpiritArt, Particles, Snow, shake, sleep, assetUrl, img } from './util.js';
 import { mountAR } from './scenes/ar.js';
 import { mountOS } from './scenes/os.js';
 
@@ -12,7 +12,7 @@ const RECIPIENTS = ['simon', 'mathilda'];
 const stage = document.getElementById('stage');
 const videoEl = document.getElementById('cam');
 const soundBtn = document.getElementById('soundBtn');
-const audio = new AudioDirector(new URL('./assets/memories-audio.mp3', import.meta.url).href);
+const audio = new AudioDirector(assetUrl('memories-audio.mp3'));
 const sensors = new SensorController({ videoEl, panTargetEl: stage });
 let current = null;
 let cfg = null;
@@ -44,12 +44,17 @@ function chooser() {
 }
 
 // ---------------------------------------------------------------- Scen 1
+/** 3D-porten: narnia-gate.webp delad i två dörrblad (äkta CSS 3D). Ett klick = ljud + portarna svänger upp + kameraflykt. */
 function sceneDoor() {
   const root = el('div', 'scene door-scene');
-  root.innerHTML = `<canvas class="fill"></canvas>
-    <div class="door-wrap"><div class="door-glow"></div><div class="door-frame"><div class="leaf l"></div><div class="leaf r"></div></div><div class="snowcap"></div></div>
+  const gate = assetUrl('narnia-gate.webp');
+  root.innerHTML = `<div class="gate-persp"><div class="gate">
+      <div class="gate-light"></div>
+      <div class="gleaf l" style="background-image:url(${gate})"><i></i></div>
+      <div class="gleaf r" style="background-image:url(${gate})"><i></i></div>
+    </div></div><canvas class="fill" style="pointer-events:none"></canvas>
     <div class="bottom" style="top:6%;bottom:auto"><h1 class="title">${cfg.doorGreeting}</h1></div>
-    <div class="bottom"><p class="sub tap-hint">Tryck på dörren ✨</p></div>`;
+    <div class="bottom"><p class="sub tap-hint">Tryck för att öppna porten ✨</p></div>`;
   stage.appendChild(root);
   const cvEl = root.querySelector('canvas');
   const c = { c: cvEl, g: cvEl.getContext('2d') };
@@ -66,105 +71,136 @@ function sceneDoor() {
     audio.unlock(); // iOS-säkert: direkt i klicket
     soundBtn.hidden = false;
     root.querySelector('.tap-hint').remove();
-    root.querySelector('.door-wrap').classList.add('opened');
+    root.querySelector('.title').style.opacity = '0';
     audio.sfx('door');
     audio.setMode('calm');
-    await sleep(2200);
+    root.classList.add('opened');
+    await sleep(1500);
+    root.classList.add('flythrough'); // kameran flyger rakt genom springan
+    await sleep(1700);
     if (alive) sceneForest();
   });
   show({ destroy() { alive = false; cancelAnimationFrame(raf); root.remove(); } });
 }
 
 // ---------------------------------------------------------------- Scen 2
-function sceneForest() {
-  const root = el('div', 'scene');
-  const cv = fullCanvas(root);
-  root.insertAdjacentHTML('beforeend', `<div class="bottom"><p class="sub fi">${cfg.forestIntro}</p><button class="btn go">Gå vidare ➜</button></div>`);
-  stage.appendChild(root);
-  const snow = [new Snow(50), new Snow(40), new Snow(30)];
-  const trees = Array.from({ length: 40 }, (_, i) => ({ x: i * 90 + (i * 37) % 50, h: 120 + (i * 53) % 160, l: i % 3 }));
-  let idx = 0, camX = 0, raf, last = performance.now(), alive = true, t = 0, opened = new Set(), card = null;
-  const spacing = () => cv.w * 0.95;
-  const lampX = (i) => cv.w * 0.5 + i * spacing();
-  const btn = root.querySelector('.go');
-  const update = () => { btn.textContent = idx >= 2 ? 'Fortsätt till julhälsningen ➜' : 'Gå vidare ➜'; };
-  btn.addEventListener('click', () => {
-    if (card) return;
-    audio.sfx('step');
-    if (idx >= 2) { alive = false; sceneGift(); return; }
-    idx++; update();
+/**
+ * Automatisk filmfärd: kameran glider djupare in i skogen mot 3 gatlyktor. Vid varje lykta snurrar
+ * mottagarens minnen upp ur ljuset (≈3,8 s/bild) — helt utan klick. Små kontroller: Pausa/Spela + Hoppa.
+ */
+const TRAVEL_S = 3.4, PHOTO_S = 3.8, DUST_S = 1.1;
+export function buildTimeline(lamps) {
+  const tl = [];
+  lamps.forEach((lamp, i) => {
+    tl.push({ type: 'travel', i, dur: TRAVEL_S });
+    const n = Math.max(1, lamp.photos.length);
+    for (let p = 0; p < n; p++) tl.push({ type: 'photo', i, p, dur: PHOTO_S });
+    tl.push({ type: 'dust', i, dur: DUST_S });
   });
+  return tl;
+}
 
-  function openLamp(i) {
-    const lamp = cfg.lamps[i];
-    audio.memoriesIn(); audio.sfx('chime', i);
-    let pi = 0;
-    card = el('div', 'card');
-    const draw = () => {
-      const p = lamp.photos[pi];
-      card.innerHTML = `<h2>${lamp.title}</h2>
-        ${p ? `<div class="polaroid"><img src="${base}${p.src}" alt=""><div class="cap">${p.caption || ''}</div></div>` : ''}
-        <p>${lamp.text}</p>
-        <div class="row">${lamp.photos.length > 1 ? '<button class="btn small pv">◀</button><span>' + (pi + 1) + '/' + lamp.photos.length + '</span><button class="btn small nx">▶</button>' : ''}</div>
-        <button class="btn cl">Stäng</button>`;
-      card.querySelector('.pv')?.addEventListener('click', () => { pi = (pi + lamp.photos.length - 1) % lamp.photos.length; audio.sfx('tap'); draw(); });
-      card.querySelector('.nx')?.addEventListener('click', () => { pi = (pi + 1) % lamp.photos.length; audio.sfx('tap'); draw(); });
-      card.querySelector('.cl').addEventListener('click', () => { card.remove(); card = null; audio.memoriesOut(); opened.add(i); });
-    };
-    draw();
-    root.appendChild(card);
+function sceneForest() {
+  const root = el('div', 'scene forest');
+  const lamps = cfg.lamps;
+  root.innerHTML = `<div class="f-bg" style="background-image:url(${assetUrl('narnia-forest.webp')})"></div>
+    <div class="f-fir l"></div><div class="f-fir r"></div>
+    <div class="f-cone"></div>
+    <img class="f-lamp" alt="" src="${assetUrl('narnia-lamp.webp')}">
+    <canvas class="fill" style="pointer-events:none"></canvas>
+    <div class="f-frame" hidden></div>
+    <div class="f-ctl"><button class="pp" aria-label="Pausa">⏸</button><button class="nx" aria-label="Hoppa till nästa">⏭</button></div>
+    <div class="f-intro"><p class="sub">${cfg.forestIntro}</p></div>`;
+  stage.appendChild(root);
+  const $ = (q) => root.querySelector(q);
+  const bg = $('.f-bg'), lampEl = $('.f-lamp'), cone = $('.f-cone'), frame = $('.f-frame');
+  const firL = $('.f-fir.l'), firR = $('.f-fir.r');
+  const cvEl = $('canvas'), g = cvEl.getContext('2d');
+  const fit = () => { cvEl.width = innerWidth; cvEl.height = innerHeight; };
+  fit();
+  const snow = [new Snow(60), new Snow(40), new Snow(25)];
+  const dust = new Particles();
+  const tl = buildTimeline(lamps);
+  const total = tl.length;
+  let idx = 0, t = 0, paused = false, alive = true, raf = 0, last = performance.now(), built = -1, dusted = false;
+  const side = (i) => [-0.2, 0.2, 0][i % 3];
+
+  function enter(k) {
+    built = k;
+    dusted = false;
+    const seg = tl[k];
+    if (seg.type === 'travel') { frame.hidden = true; frame.innerHTML = ''; audio.memoriesOut(); }
+    if (seg.type === 'photo') {
+      const lamp = lamps[seg.i];
+      if (seg.p === 0) { audio.memoriesIn(); audio.sfx('chime', seg.i); }
+      const ph = lamp.photos[seg.p];
+      frame.hidden = false;
+      frame.className = 'f-frame spin';
+      frame.innerHTML = `<h2>${lamp.title}</h2>${ph ? `<div class="polaroid"><img src="${base}${ph.src}" alt=""><div class="cap">${ph.caption || ''}</div></div>` : ''}<p>${lamp.text}</p>`;
+    }
+    if (seg.type === 'dust') {
+      frame.classList.add('dissolve');
+      audio.memoriesOut();
+      audio.sfx('glitter');
+      const r = frame.getBoundingClientRect();
+      dust.burst(r.left + r.width / 2, r.top + r.height / 2, 90, { min: 20, max: 160, size: 4, colors: ['#ffd27a', '#fff2b8', '#fff'], g: -30 });
+    }
   }
 
-  cv.c.addEventListener('pointerdown', (e) => {
-    if (card) return;
-    for (let i = 0; i <= idx; i++) {
-      const x = lampX(i) - camX;
-      if (Math.abs(e.clientX - x) < 60 && e.clientY > cv.h * 0.2 && e.clientY < cv.h * 0.72) { openLamp(i); return; }
-    }
+  function go(k) {
+    if (k >= total) { finishFilm(); return; }
+    idx = k; t = 0;
+  }
+  function finishFilm() { if (!alive) return; alive = false; sceneGift(); }
+
+  $('.pp').addEventListener('click', () => { paused = !paused; $('.pp').textContent = paused ? '▶' : '⏸'; audio.sfx('tap'); });
+  $('.nx').addEventListener('click', () => {
+    audio.sfx('tap');
+    const cur = tl[idx].i;
+    let k = idx;
+    while (k < total && tl[k].i === cur) k++;
+    go(k);
   });
 
-  const loop = (n) => {
+  const ease = (x) => x * x * (3 - 2 * x);
+  function frameTick(now) {
     if (!alive) return;
-    const dt = Math.min(0.05, (n - last) / 1000); last = n; t += dt;
-    camX += (idx * spacing() - camX) * Math.min(1, dt * 3);
-    const { g, w, h } = cv;
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#040a1e'); sky.addColorStop(0.7, '#12254f'); sky.addColorStop(1, '#2a3f73');
-    g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    const horizon = h * 0.68;
-    for (let l = 0; l < 3; l++) {
-      const par = 0.25 + l * 0.3;
-      g.fillStyle = ['#0a1630', '#0d1f3f', '#122a52'][l];
-      for (const tr of trees) {
-        if (tr.l !== l) continue;
-        const x = ((tr.x * (1 + l * 0.2) - camX * par) % (w + 400) + (w + 400)) % (w + 400) - 100;
-        const th = tr.h * (0.7 + l * 0.35);
-        g.beginPath(); g.moveTo(x, horizon + l * 12); g.lineTo(x - th * 0.28, horizon + l * 12); g.lineTo(x, horizon + l * 12 - th); g.lineTo(x + th * 0.28, horizon + l * 12); g.fill();
-      }
-      snow[l].draw(g, w, h, dt, 0.01);
-    }
-    g.fillStyle = '#dfe9ff'; g.beginPath(); g.moveTo(0, h); g.lineTo(0, horizon + 22); g.quadraticCurveTo(w / 2, horizon - 6, w, horizon + 22); g.lineTo(w, h); g.fill();
-    g.fillStyle = '#b9c8ec'; g.beginPath(); g.moveTo(w * 0.35, h); g.lineTo(w * 0.47, horizon + 20); g.lineTo(w * 0.53, horizon + 20); g.lineTo(w * 0.65, h); g.fill();
-    for (let i = 0; i < 3; i++) {
-      const x = lampX(i) - camX;
-      if (x < -150 || x > w + 150) continue;
-      const lit = i <= idx;
-      const top = h * 0.32;
-      if (lit) {
-        const gl = g.createRadialGradient(x, top, 4, x, top, 150);
-        gl.addColorStop(0, '#ffd27acc'); gl.addColorStop(1, '#ffd27a00');
-        g.fillStyle = gl; g.fillRect(x - 160, top - 160, 320, 320);
-      }
-      g.fillStyle = '#1a1a22'; g.fillRect(x - 4, top, 8, horizon - top + 40);
-      g.fillRect(x - 16, top - 4, 32, 6);
-      g.fillStyle = lit ? '#ffe9a8' : '#555'; g.fillRect(x - 11, top - 34, 22, 30);
-      g.fillStyle = '#1a1a22'; g.beginPath(); g.moveTo(x - 15, top - 34); g.lineTo(x, top - 48); g.lineTo(x + 15, top - 34); g.fill();
-      if (lit && !opened.has(i)) { g.fillStyle = '#fff'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.globalAlpha = 0.6 + 0.4 * Math.sin(t * 4); g.fillText('tryck på lyktan', x, top - 62); g.globalAlpha = 1; }
-    }
-    raf = requestAnimationFrame(loop);
-  };
-  raf = requestAnimationFrame(loop);
-  show({ destroy() { alive = false; cancelAnimationFrame(raf); cv.destroy(); root.remove(); audio.memoriesOut(); } });
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) t += dt;
+    if (t >= tl[idx].dur) { go(idx + 1); if (!alive) return; }
+    if (built !== idx) enter(idx);
+    const seg = tl[idx];
+    // Kamerans djup (0..1 över hela filmen)
+    let within = 0;
+    if (seg.type === 'travel') within = ease(Math.min(1, t / seg.dur)) ;
+    else within = 1;
+    const depth = (seg.i + (seg.type === 'travel' ? within * 0.9 : 0.9 + (seg.type === 'dust' ? ease(t / seg.dur) * 0.1 : 0))) / lamps.length;
+    bg.style.transform = `scale(${1.06 + depth * 0.55}) translateY(${-depth * 3}%)`;
+    const spread = 100 * (0.2 + depth * 0.9);
+    firL.style.transform = `translateX(${-spread * 0.35}%) scale(${1 + depth * 0.5})`;
+    firR.style.transform = `translateX(${spread * 0.35}%) scale(${1 + depth * 0.5})`;
+    // Lyktan glider närmare i perspektiv under resan och ligger kvar medan minnena visas
+    let lk = 0.14;
+    if (seg.type === 'travel') lk = 0.14 + within * 0.86;
+    else if (seg.type === 'photo') lk = 1;
+    else lk = 1 + ease(t / seg.dur) * 0.9;
+    const lx = side(seg.i) * 100;
+    lampEl.style.opacity = seg.type === 'dust' ? String(1 - ease(t / seg.dur)) : String(Math.min(1, 0.25 + lk));
+    lampEl.style.transform = `translate(calc(-50% + ${lx * (seg.type === 'dust' ? 1 + t : 1)}%), 0) scale(${lk})`;
+    const lit = seg.type === 'photo' ? 1 : seg.type === 'travel' ? within : 1 - ease(t / seg.dur);
+    cone.style.opacity = String(lit * 0.9);
+    cone.style.left = `${50 + side(seg.i) * 100 * 0.5}%`;
+    // Foto/text-ram (CSS-animation sköter 3D-snurr in; dissolve-klass tonar ut)
+    frame.style.animationPlayState = paused ? 'paused' : 'running';
+    if (idx === 0 && t > 2.2) $('.f-intro').style.opacity = '0';
+    else if (idx === 0) $('.f-intro').style.opacity = String(Math.min(1, t));
+    g.clearRect(0, 0, cvEl.width, cvEl.height);
+    snow.forEach((s, l) => s.draw(g, cvEl.width, cvEl.height, paused ? 0 : dt * (1 + l * 0.8), 0.01 + l * 0.01));
+    dust.update(g, paused ? 0 : dt);
+    raf = requestAnimationFrame(frameTick);
+  }
+  raf = requestAnimationFrame(frameTick);
+  show({ destroy() { alive = false; cancelAnimationFrame(raf); root.remove(); audio.memoriesOut(); } });
 }
 
 // ---------------------------------------------------------------- Scen 3
@@ -181,8 +217,9 @@ export async function notifyGift() {
 
 function sceneGift() {
   const root = el('div', 'scene');
-  root.style.background = 'radial-gradient(circle at 50% 45%,#5a3a10,#1a0f08 70%)';
-  root.innerHTML = `<canvas class="fill"></canvas><div class="bottom" style="top:18%;bottom:auto"><h1 class="title" style="color:var(--gold)">${cfg.giftHeadline}</h1><p class="sub">${cfg.giftSubtext}</p></div>
+  root.style.background = `#1a0f08 url(${assetUrl('greeting-card.webp')}) center/cover no-repeat`;
+  root.classList.add('gift-scene');
+  root.innerHTML = `<div class="gift-vignette"></div><canvas class="fill"></canvas><div class="seal"></div><div class="bottom" style="top:10%;bottom:auto"><h1 class="title" style="color:var(--gold)">${cfg.giftHeadline}</h1><p class="sub">${cfg.giftSubtext}</p></div>
     <div class="bottom"><button class="btn gift">🎁 Ta emot din jul-Swish</button></div>`;
   stage.appendChild(root);
   const cvEl = root.querySelector('canvas');
@@ -194,11 +231,11 @@ function sceneGift() {
     if (!alive) return;
     const dt = Math.min(0.05, (n - last) / 1000); last = n; t += dt;
     g.clearRect(0, 0, cvEl.width, cvEl.height);
-    if (Math.random() < dt * 20) parts.burst(cvEl.width / 2 + (Math.random() - 0.5) * 200, cvEl.height * 0.72, 1, { min: 10, max: 50, size: 3, colors: ['#ffd27a'], g: -40 });
+    if (Math.random() < dt * 20) parts.burst(cvEl.width / 2 + (Math.random() - 0.5) * 200, cvEl.height * 0.6, 1, { min: 10, max: 50, size: 3, colors: ['#ffd27a'], g: -40 });
     if (escape > 0) {
       escape += dt;
       const k = Math.min(1, escape / 1.4);
-      drawSpirit(g, cvEl.width / 2, cvEl.height * 0.78 - k * cvEl.height * 0.45, 30 + k * k * 170, t * 2, { alpha: 1 - Math.max(0, k - 0.8) * 3 });
+      drawSpiritArt(g, cvEl.width / 2, cvEl.height * 0.6 - k * cvEl.height * 0.2, 60 + k * k * 260, t * 2, { alpha: 1 - Math.max(0, k - 0.8) * 3 });
     }
     parts.update(g, dt);
     raf = requestAnimationFrame(loop);
@@ -213,16 +250,17 @@ function sceneGift() {
     notifyGift();
     const b = e.currentTarget;
     b.style.animation = 'shk .5s infinite';
-    parts.burst(cvEl.width / 2, cvEl.height * 0.8, 80);
+    root.querySelector('.seal').classList.add('crack'); // sigillet spräcks
+    parts.burst(cvEl.width / 2, cvEl.height * 0.6, 80);
     audio.sfx('glitter');
     await sleep(900);
     audio.sfx('boom');
     b.remove();
     shake(root);
     escape = 0.001;
+    audio.setMode('chase'); // jaktmusiken drar igång när anden rymmer
     const bub = el('div', 'bubble', 'Haha! Den får du fånga själv — titta dig omkring i rummet!');
     root.appendChild(bub);
-    audio.setMode('chase');
     await sleep(3200);
     if (!alive) return;
     sceneAR(arStart);
@@ -276,6 +314,7 @@ async function boot() {
   const to = new URLSearchParams(location.search).get('to');
   if (!RECIPIENTS.includes(to)) { chooser(); return; }
   slug = to;
+  ['narnia-gate', 'narnia-forest', 'narnia-lamp', 'greeting-card', 'swish-spirit'].forEach((n) => img(n + '.webp'));
   base = `recipients/${slug}/`;
   try {
     cfg = await (await fetch(base + 'config.json')).json();

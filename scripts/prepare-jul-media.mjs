@@ -59,8 +59,54 @@ function fetchFolder(slug, { folder }) {
   return dir;
 }
 
+// ORDER #006: målade assets + 2 MP3 från Drive Julkort_Swish/Assets
+const ASSETS_FOLDER = '1PZYceodPmW3dbzL-wv4QPMPw7Rxq87PQ';
+const IMG = (src, dest, max, quality, extra = {}) => ({ src, dest, max, quality, extra });
+const IMAGES = [
+  IMG('narnia-gate.jpg', 'narnia-gate.webp', 1440, 84), IMG('narnia-forest.jpg', 'narnia-forest.webp', 1440, 84),
+  IMG('narnia-lamp.png', 'narnia-lamp.webp', 1440, 84), IMG('greeting-card.jpg', 'greeting-card.webp', 1440, 84),
+  IMG('julos-wallpaper.jpg', 'julos-wallpaper.webp', 1440, 84), IMG('spotify-bg.jpg', 'spotify-bg.webp', 1440, 84),
+  IMG('instagram-bg.jpg', 'instagram-bg.webp', 1440, 84), IMG('candy-bg.jpg', 'candy-bg.webp', 1440, 84),
+  IMG('settings-bg.jpg', 'settings-bg.webp', 1440, 84),
+  IMG('swish-spirit.png', 'swish-spirit.webp', 900, 85), IMG('instagram-decoy.png', 'instagram-decoy.webp', 900, 85),
+  IMG('settings-hand.png', 'settings-hand.webp', 900, 85), IMG('spotify-vinyl.png', 'spotify-vinyl.webp', 900, 85),
+  IMG('swish-vault.png', 'swish-vault.webp', 900, 85),
+  ...['spotify', 'instagram', 'candy', 'settings', 'swish'].map((n) =>
+    IMG(`icon-${n}.png`, `icon-${n}.webp`, 384, 88, { lossless: false, alphaQuality: 100 })),
+];
+const AUDIO = ['xmas-calm.mp3', 'xmas-chase.mp3'];
+
+async function prepareAssets() {
+  const raw = path.join(TMP, 'assets-raw');
+  fs.mkdirSync(raw, { recursive: true });
+  const out = path.join(JUL, 'assets');
+  const byName = new Map(listFolder(ASSETS_FOLDER).map((f) => [f.name || f.Name, f.id || f.ID]));
+  for (const n of [...IMAGES.map((i) => i.src), ...AUDIO]) {
+    const dest = path.join(raw, n);
+    if (fs.existsSync(dest)) continue;
+    if (!byName.has(n)) throw new Error(`Saknas i Drive: ${n}`);
+    console.log(`  ↓ assets/${n}`);
+    gdrive('readonly', 'download', byName.get(n), '--out', dest);
+  }
+  for (const i of IMAGES) {
+    await sharp(path.join(raw, i.src))
+      .resize({ width: i.max, height: i.max, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: i.quality, ...i.extra })
+      .toFile(path.join(out, i.dest));
+  }
+  console.log(`✔ ${IMAGES.length} WebP`);
+  for (const n of AUDIO) {
+    // 128 kbps, loudnorm, mjuk in-/uttoning, max 90 s
+    execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', path.join(raw, n), '-vn', '-ac', '2', '-t', '90',
+      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.5,areverse,afade=t=in:st=0:d=0.8,areverse',
+      '-b:a', '128k', path.join(out, n)]);
+  }
+  console.log('✔ xmas-calm.mp3, xmas-chase.mp3');
+}
+
 async function main() {
   fs.mkdirSync(path.join(JUL, 'assets'), { recursive: true });
+  if (process.argv.includes('--assets-only')) return prepareAssets();
   const dirs = {};
   for (const [slug, r] of Object.entries(RECIPIENTS)) {
     console.log(`Hämtar ${slug}…`);
@@ -76,6 +122,7 @@ async function main() {
     '-b:a', '128k', audioOut,
   ]);
   console.log('✔ memories-audio.mp3');
+  await prepareAssets();
 
   for (const [slug, r] of Object.entries(RECIPIENTS)) {
     const outDir = path.join(JUL, 'recipients', slug, 'photos');

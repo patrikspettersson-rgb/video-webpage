@@ -1,6 +1,6 @@
 /** Scen 9 — Inställningar: logik med synliga kablar + Sabotage-hand. */
 import { createApp } from './common.js';
-import { el } from '../util.js';
+import { el, assetUrl } from '../util.js';
 
 const NAMES = ['Flygplansläge', 'Wi-Fi', 'Bluetooth', 'Swish-kanal', 'Julfrid'];
 const GOAL = [0, 1, 1, 1, 1];
@@ -38,7 +38,8 @@ export function mount(ctx) {
   return createApp({
     ctx,
     title: '⚙️ Inställningar',
-    extraHead: '<span class="tm"></span>',
+    bg: 'settings-bg.webp',
+    extraHead: '<span class="tm timer-red"></span>',
     init: (help) => ({ status: 'play', t: 0, sw: startSwitches(), flash: null, flashT: 0, help, hand: null, handDone: false, clicks: 0 }),
     reduce(s, a) {
       if (a.type === 'nisse') { s.help = true; return s; }
@@ -66,7 +67,7 @@ export function mount(ctx) {
       view.body.insertAdjacentHTML('beforeend', '<svg class="traces" width="100%" height="100%"></svg>');
       view.svg = view.body.querySelector('svg');
       const rows = NAMES.map((n, i) => {
-        const r = el('div', 'sw-row glass', `<span>${n}</span><span class="tog"></span>`);
+        const r = el('div', 'sw-row glass brass', `<span>${n}</span><span class="tog lever"></span>`);
         r.style.height = ROW_H - 14 + 'px';
         r.addEventListener('click', () => dispatch({ type: 'tap', i }));
         list.appendChild(r);
@@ -74,7 +75,10 @@ export function mount(ctx) {
       });
       view.rows = rows;
       list.style.paddingTop = '16px';
-      const hand = el('div', 'hand', '🫳');
+      const hand = el('img', 'hand-img');
+      hand.src = assetUrl('settings-hand.webp');
+      hand.alt = '';
+      hand.draggable = false;
       hand.hidden = true;
       hand.addEventListener('pointerdown', (e) => { e.stopPropagation(); dispatch({ type: 'swat' }); });
       view.body.appendChild(hand);
@@ -88,14 +92,14 @@ export function mount(ctx) {
       });
       const airplane = s.sw[0], peace = s.sw[4];
       view.body.style.filter = `brightness(${airplane ? 0.55 : 1}) ${peace ? 'sepia(.35) saturate(1.2)' : ''}`;
-      view.head.querySelector('.tm').textContent = `Återställning om ${Math.max(0, 20 - s.t).toFixed(0)} s`;
+      view.head.querySelector('.tm').textContent = `FABRIKSÅTERSTÄLLNING: ${Math.max(0, 20 - s.t).toFixed(0)}s`;
       // kretsar
       let svg = '';
       LINKS.forEach((ls, i) => ls.forEach((j) => {
         if (j === i) return;
         const on = s.flashT > 0 && s.from === i && s.flash.includes(j);
         const y1 = 16 + i * ROW_H + 32, y2 = 16 + j * ROW_H + 32, x = 8 + i * 4;
-        svg += `<path d="M ${x} ${y1} L ${x} ${y2}" stroke="${on ? '#ffe36a' : '#ffffff10'}" stroke-width="${on ? 4 : 2}" fill="none" ${on ? 'filter="drop-shadow(0 0 6px #ffe36a)"' : ''}/>`;
+        svg += `<path d="M ${x} ${y1} L ${x} ${y2}" stroke="${on ? '#ffe36a' : '#d98a3d44'}" stroke-width="${on ? 4 : 2}" fill="none" ${on ? 'filter="drop-shadow(0 0 6px #ffe36a)"' : ''}/>`;
         if (on) svg += `<circle cx="${x}" cy="${y2}" r="6" fill="#ffe36a"/>`;
       }));
       view.svg.innerHTML = svg;
@@ -103,7 +107,7 @@ export function mount(ctx) {
         view.hand.hidden = false;
         const rowY = view.rows[1].offsetTop;
         view.hand.style.left = s.hand.x * view.body.clientWidth + 'px';
-        view.hand.style.top = rowY - 6 + 'px';
+        view.hand.style.top = rowY - 40 + 'px';
       } else view.hand.hidden = true;
     },
   });

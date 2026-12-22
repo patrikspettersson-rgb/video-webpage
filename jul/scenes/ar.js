@@ -1,6 +1,6 @@
 /** Scen 4 — Akt 1: AR-jakten i rummet (5 glöggpilsträffar) + 4.1 Ansiktszoom. */
 import { shortestAngleDiff } from '../../ar-test/sensors.js';
-import { el, fullCanvas, drawSpirit, Particles, Snow, shake, clamp, rand } from '../util.js';
+import { el, fullCanvas, drawSpiritArt, Particles, Snow, shake, clamp, rand } from '../util.js';
 
 const FOV_X = 64;
 const LINES = ['Ajaj! Sikta bättre!', 'Hallå, jag är INTE Swish-anden!', 'Glögg i ögat! Leta rätt på anden istället!'];
@@ -167,7 +167,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       const p = project(sp.yaw, sp.pitch);
       const x = p.x + (w / 2 - p.x) * k + Math.sin(sp.t * 14) * 30 * (1 - k);
       const y = p.y + (h * 0.46 - p.y) * k + Math.cos(sp.t * 14) * 30 * (1 - k);
-      drawSpirit(g, x, y, 36 * (1 - k * 0.85), sp.t * 3, { alpha: 1 - k * 0.4 });
+      drawSpiritArt(g, x, y, 50 + k * k * 420, sp.t * 3, { alpha: 1 - Math.max(0, k - 0.75) * 3 });
       if (sp.dizzy <= 0) { parts.burst(w / 2, h * 0.46, 30); finish(); return; }
     } else if (started) {
       if (Math.abs(shortestAngleDiff(sp.yaw, sp.ty)) < 3 || Math.random() < dt * 0.35) {
@@ -179,7 +179,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       const p = project(sp.yaw, sp.pitch);
       const onScreen = p.x > 0 && p.x < w && p.y > 0 && p.y < h && Math.abs(p.dx) < 95;
       if (onScreen) {
-        drawSpirit(g, p.x, p.y + Math.sin(sp.t * 3) * 6, 38, sp.t);
+        drawSpiritArt(g, p.x, p.y + Math.sin(sp.t * 3) * 6, 62, sp.t);
       } else {
         // kantpil
         const ex = p.dx > 0 ? w - 28 : 28, ey = clamp(p.y, 90, h - 90);

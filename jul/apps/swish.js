@@ -1,6 +1,6 @@
 /** Scen 10 — Swish: 3-lagers djupzoomande kassaskåps-kugghjul + final. */
 import { createApp } from './common.js';
-import { fullCanvas, drawSpirit, el, clamp, Particles } from '../util.js';
+import { fullCanvas, drawSpiritArt, el, clamp, Particles, img, isReady } from '../util.js';
 
 const TOP = -Math.PI / 2;
 const TAU = Math.PI * 2;
@@ -50,7 +50,7 @@ export function mount(ctx) {
         } else { s.bounce = 1; s.misses++; ctx.audio.sfx('hurt'); V?.softFail(); }
       }
       if (a.type === 'slide') s.slide = a.v;
-      if (a.type === 'caught') { s.status = 'win'; }
+      if (a.type === 'caught') { s.status = 'win'; ctx.audio.setMode?.('calm'); /* varm xmas-calm tillbaka */ }
       return s;
     },
     setup(view, dispatch) {
@@ -99,6 +99,18 @@ export function mount(ctx) {
       const cx = w / 2, cy = h * 0.4, R = Math.min(w * 0.42, h * 0.26);
       const zt = s.zooming ? 1 - Math.pow(1 - s.zoomT, 2) : 0;
       const pos = Math.min(2, s.layer + zt);
+      // cirkelmaskad kassaskåpsdörr (swish-vault.webp) som djupzoomar med lagren
+      const vault = img('swish-vault.webp');
+      if (isReady(vault)) {
+        const vr = R * 1.55 * Math.pow(1.35, Math.min(3, pos));
+        g.save();
+        g.beginPath(); g.arc(cx, cy, Math.min(vr, Math.hypot(w, h)), 0, TAU); g.clip();
+        g.translate(cx, cy); g.rotate(s.t * 0.05 * (s.layer % 2 ? -1 : 1));
+        g.globalAlpha = 0.9;
+        g.drawImage(vault, -vr, -vr, vr * 2, vr * 2);
+        g.restore();
+        g.globalAlpha = 1;
+      }
       for (let k = 2; k >= 0; k--) {
         const d = k - pos;
         const scale = Math.pow(ZOOM, -d) * (1 - 0.02 * s.bounce * Math.sin(s.t * 40));
@@ -140,7 +152,7 @@ export function mount(ctx) {
       if (k === 1) { mk(TOP + sp * s.t, '#fff'); mk(TOP - sp * s.t, '#7ad7ff'); }
       else mk(TOP + sp * s.t, '#fff');
     }
-    if (k === 2) drawSpirit(g, 0, 0, R * 0.45, s.t, { alpha: s.phase === 'slide' ? 0.6 : 1 });
+    if (k === 2) drawSpiritArt(g, 0, 0, R * 0.5, s.t, { alpha: s.phase === 'slide' ? 0.75 : 1 });
     g.restore();
   }
 }

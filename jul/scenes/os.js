@@ -1,13 +1,8 @@
 /** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 5 apparna. */
-import { el } from '../util.js';
+import { el, assetUrl } from '../util.js';
 
-const ICONS = {
-  spotify: `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1db954"/><path d="M14 24c13-4 27-3 38 3M16 34c11-3 22-2 31 3M18 43c9-2 17-1 24 3" stroke="#0b2a15" stroke-width="5" stroke-linecap="round" fill="none"/></svg>`,
-  instagram: `<svg viewBox="0 0 64 64"><defs><linearGradient id="ig" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#fdcb5c"/><stop offset=".5" stop-color="#e1306c"/><stop offset="1" stop-color="#7a3fd1"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#ig)"/><rect x="14" y="14" width="36" height="36" rx="11" stroke="#fff" stroke-width="4" fill="none"/><circle cx="32" cy="32" r="8.5" stroke="#fff" stroke-width="4" fill="none"/><circle cx="43" cy="21" r="2.6" fill="#fff"/></svg>`,
-  candycrush: `<svg viewBox="0 0 64 64"><defs><linearGradient id="cc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8ad1"/><stop offset="1" stop-color="#ff5a3c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#cc)"/><circle cx="32" cy="32" r="14" fill="#fff"/><path d="M18 32h28M32 18v28" stroke="#e8365d" stroke-width="5"/><path d="M12 22l8 4-4 6zM52 42l-8-4 4-6z" fill="#fff"/></svg>`,
-  settings: `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#8e8e93"/><circle cx="32" cy="32" r="11" fill="none" stroke="#fff" stroke-width="6"/><g stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M32 10v7M32 47v7M10 32h7M47 32h7M16.5 16.5l5 5M42.5 42.5l5 5M16.5 47.5l5-5M42.5 21.5l5-5"/></g></svg>`,
-  swish: `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#fff"/><path d="M32 12a20 20 0 0 1 20 20" stroke="#1fa15a" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M32 52A20 20 0 0 1 12 32" stroke="#e8365d" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M24 34l8-8 8 8" stroke="#222" stroke-width="0" fill="none"/></svg>`,
-};
+const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
+const ICONS = Object.fromEntries(Object.entries(ICON_FILE).map(([k, f]) => [k, `<img class="app-ico" src="${assetUrl(f)}" alt="" draggable="false">`]));
 const APPS = [
   ['spotify', 'Spotify', 'Hihi! Jag stal din spellista — kolla Spotify! 🎵'],
   ['instagram', 'Instagram', 'Jag går LIVE på Instagram! 📸'],
@@ -19,14 +14,15 @@ const APPS = [
 export function mountOS(ctx, { onFinished }) {
   const root = el('div', 'scene os');
   const now = new Date();
-  root.innerHTML = `<div class="status"><span>Jul-OS</span><span>📶 🔋 87%</span></div>
-    <div class="clock">${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}</div>
-    <div class="date">Julafton närmar sig 🎄</div><div class="grid"></div>`;
+  root.style.backgroundImage = `url(${assetUrl('julos-wallpaper.webp')})`;
+  root.innerHTML = `<div class="status"><span>12:24</span><span>Jul-OS &nbsp;5G ▂▄▆ 🔋 87%</span></div>
+    <div class="clock-widget glass"><div class="cw-time">${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}</div><div class="cw-god">GOD JUL!</div></div>
+    <div class="os-banner glass">🔔 Notis: Swish-anden är lös!</div><div class="grid"></div><div class="dock glass"></div>`;
   ctx.stage.appendChild(root);
   const grid = root.querySelector('.grid');
   const state = { idx: 0, done: new Set(), current: null, timer: 0 };
   const btns = APPS.map(([id, name], i) => {
-    const b = el('button', 'icon locked', `${ICONS[id]}<span>${name}</span>`);
+    const b = el('button', 'icon locked' + (id === 'swish' ? ' padlocked' : ''), `${ICONS[id]}<span>${name}</span>${id === 'swish' ? '<div class="padlock">🔒</div>' : ''}`);
     b.addEventListener('click', () => { if (i === state.idx && !state.current) open(i); });
     grid.appendChild(b);
     return b;
@@ -35,9 +31,10 @@ export function mountOS(ctx, { onFinished }) {
   function refresh() {
     btns.forEach((b, i) => {
       b.classList.toggle('locked', i > state.idx);
+      b.querySelector('.padlock')?.classList.toggle('off', state.idx >= APPS.length - 1);
       b.classList.toggle('jump', i === state.idx && !state.done.has(i));
       b.querySelector('.badge')?.remove();
-      if (i === state.idx && !state.done.has(i)) b.appendChild(el('div', 'badge', '1'));
+      if (!state.done.has(i)) b.appendChild(el('div', 'badge', i === state.idx ? '1' : '!'));
     });
   }
 
@@ -56,7 +53,10 @@ export function mountOS(ctx, { onFinished }) {
 
   async function open(i) {
     clearTimeout(state.timer);
-    ctx.audio.sfx('tap');
+    ctx.audio.sfx('tap'); ctx.audio.sfx('zoom');
+    // djupzoom genom app-ikonen ner i spelet
+    const ico = btns[i].querySelector('.app-ico');
+    if (ico) { const r = ico.getBoundingClientRect(); root.style.transformOrigin = `${r.left + r.width / 2}px ${r.top + r.height / 2}px`; root.classList.add('zoom-in'); }
     const mod = await import(`../apps/${APPS[i][0]}.js`);
     const app = mod.mount({
       audio: ctx.audio,
@@ -64,6 +64,7 @@ export function mountOS(ctx, { onFinished }) {
       onAppWin() {
         app.destroy();
         state.current = null;
+        root.classList.remove('zoom-in');
         state.done.add(i);
         state.idx = i + 1;
         if (state.idx >= APPS.length) { onFinished(); return; }

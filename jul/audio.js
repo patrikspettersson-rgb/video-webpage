@@ -1,69 +1,64 @@
 /**
- * AudioDirector — 3-lagers ljudregi (ORDER #005, Del B).
- *  Lager 1: stämningsfull procedurell julmusik (speldosa + mjuka ackord)
- *  Lager 2: minnesljudet (memories-audio.mp3) — endast när lyktbilder visas
- *  Lager 3: uptempo jaktmusik + scen-specifika ljudeffekter
+ * AudioDirector — riktig 3-spårs ljudregi (ORDER #006, Del 2).
+ *  Spår 1: xmas-calm.mp3 (loop)  — Narnia, vandring, julhälsning, vinst, Spotify (via BiquadFilter + playbackRate)
+ *  Spår 2: memories-audio.mp3    — korsfadas in under lyktornas minnen
+ *  Spår 3: xmas-chase.mp3 (loop) — från andens rymning genom AR, Jul-OS och apparna
+ *  + korta Web Audio-ljudeffekter. Ingen syntetisk bakgrundsmusik.
  */
 const N = (m) => 440 * Math.pow(2, (m - 69) / 12);
-
-// "God Jul"-liknande egen melodi (C-dur/pentatonisk), MIDI-noter; 0 = paus. 8 takter à 4 slag.
-const CALM_MELODY = [
-  72, 0, 76, 79, 77, 0, 76, 74, 72, 0, 74, 76, 74, 0, 0, 0,
-  79, 0, 81, 79, 77, 0, 76, 77, 79, 0, 76, 72, 74, 0, 0, 0,
-];
-const CALM_CHORDS = [[48, 55, 64], [53, 57, 65], [48, 55, 64], [55, 59, 62]]; // en per 8 steg
-const CHASE_MELODY = [
-  76, 79, 76, 72, 74, 77, 74, 71, 72, 76, 79, 84, 83, 79, 77, 74,
-  76, 79, 76, 72, 74, 77, 74, 71, 72, 79, 76, 72, 67, 71, 74, 79,
-];
-const CHASE_BASS = [36, 36, 43, 43, 41, 41, 43, 43];
+const XFADE = 0.8; // sek korsfadning
+const LEVEL = { calm: 0.85, memories: 0.9, chase: 0.8 };
 
 export class AudioDirector {
+  /** @param {string} memoriesUrl URL till memories-audio.mp3 (calm/chase hämtas från samma katalog) */
   constructor(memoriesUrl) {
-    this.memoriesUrl = memoriesUrl;
+    this.urls = {
+      calm: memoriesUrl.replace('memories-audio.mp3', 'xmas-calm.mp3'),
+      memories: memoriesUrl,
+      chase: memoriesUrl.replace('memories-audio.mp3', 'xmas-chase.mp3'),
+    };
     this.ctx = null;
     this.muted = false;
     this.mode = 'off'; // 'off' | 'calm' | 'chase'
-    this.sag = 0; // 0..1 (Spotify tonsvaj)
-    this._step = 0;
-    this._next = 0;
-    this._timer = null;
-    this.memEl = null;
+    this.sag = 0; // 0..1 (Spotify: låg = varmt, hög = dämpat/svajigt)
     this.memoriesActive = false;
+    this.tracks = {};
   }
 
-  /** Måste anropas direkt i ett användarklick (iOS). */
+  /** Måste anropas direkt i ett användarklick (iOS/Safari). Skapar och låser upp alla tre spåren. */
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      this.ctx = new AC();
-      const c = this.ctx;
+      const c = (this.ctx = new AC());
       this.master = c.createGain();
       this.master.gain.value = this.muted ? 0 : 0.9;
       this.master.connect(c.destination);
-      this.musicLP = c.createBiquadFilter();
-      this.musicLP.type = 'lowpass';
-      this.musicLP.frequency.value = 9000;
-      this.musicGain = c.createGain();
-      this.musicGain.gain.value = 0.5;
-      this.musicGain.connect(this.musicLP).connect(this.master);
       this.sfxGain = c.createGain();
       this.sfxGain.gain.value = 0.8;
       this.sfxGain.connect(this.master);
-      this.memGain = c.createGain();
-      this.memGain.gain.value = 0;
-      this.memGain.connect(this.master);
-      // HTMLAudio (låses upp i samma klick)
-      this.memEl = new Audio(this.memoriesUrl);
-      this.memEl.loop = true;
-      this.memEl.preload = 'auto';
-      this.memEl.crossOrigin = 'anonymous';
-      try {
-        this.memSrc = c.createMediaElementSource(this.memEl);
-        this.memSrc.connect(this.memGain);
-      } catch { /* faller tillbaka på element-volym */ }
-      this.memEl.play().then(() => this.memEl.pause()).catch(() => {});
+      // Calm-spåret går via ett lågpassfilter (Spotify-appen styr det via setSag)
+      this.calmFilter = c.createBiquadFilter();
+      this.calmFilter.type = 'lowpass';
+      this.calmFilter.frequency.value = 20000;
+      this.calmFilter.Q.value = 0.7;
+      this.calmFilter.connect(this.master);
+      for (const k of ['calm', 'memories', 'chase']) {
+        const a = new Audio(this.urls[k]);
+        a.loop = true;
+        a.preload = 'auto';
+        a.crossOrigin = 'anonymous';
+        const gain = c.createGain();
+        gain.gain.value = 0;
+        let routed = true;
+        try {
+          c.createMediaElementSource(a).connect(gain);
+          gain.connect(k === 'calm' ? this.calmFilter : this.master);
+        } catch { routed = false; a.volume = 0; }
+        this.tracks[k] = { a, gain, routed };
+        // Låses upp i samma klick: starta+pausa
+        a.play().then(() => a.pause()).catch(() => {});
+      }
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
@@ -71,66 +66,67 @@ export class AudioDirector {
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
-    if (this.memEl && !this.memSrc) this.memEl.muted = m;
+    for (const t of Object.values(this.tracks)) if (!t.routed) t.a.muted = m;
   }
 
-  // ----- Musik -----
+  _fade(k, target, secs = XFADE) {
+    const t = this.tracks[k];
+    if (!t) return;
+    const now = this.ctx.currentTime;
+    if (target > 0 && t.a.paused) t.a.play().catch(() => {});
+    if (t.routed) {
+      t.gain.gain.cancelScheduledValues(now);
+      t.gain.gain.setValueAtTime(t.gain.gain.value, now);
+      t.gain.gain.linearRampToValueAtTime(target, now + secs);
+    } else {
+      t.a.volume = target;
+    }
+    clearTimeout(t.stop);
+    if (target === 0) t.stop = setTimeout(() => { if (this._want(k) === 0) t.a.pause(); }, secs * 1000 + 150);
+  }
+
+  _want(k) {
+    if (k === 'memories') return this.memoriesActive ? 1 : 0;
+    return this.mode === k && !this.memoriesActive ? 1 : 0;
+  }
+
+  _apply() {
+    if (!this.ctx) return;
+    for (const k of ['calm', 'memories', 'chase']) this._fade(k, this._want(k) ? LEVEL[k] : 0);
+  }
+
+  /** 'calm' | 'chase' | 'off' — korsfadar mellan spåren (~0,8 s). */
   setMode(mode) {
     if (!this.ctx || mode === this.mode) return;
     this.mode = mode;
-    this._step = 0;
-    this._next = this.ctx.currentTime + 0.1;
-    const t = this.ctx.currentTime;
-    this.musicGain.gain.cancelScheduledValues(t);
-    this.musicGain.gain.setTargetAtTime(mode === 'off' ? 0 : mode === 'chase' ? 0.42 : 0.5, t, 0.4);
-    if (!this._timer) this._timer = setInterval(() => this._schedule(), 60);
+    this._apply();
   }
 
-  _schedule() {
-    const c = this.ctx;
-    if (!c || this.mode === 'off') return;
-    const dur = this.mode === 'chase' ? 0.19 : 0.36;
-    while (this._next < c.currentTime + 0.25) {
-      this._playStep(this._step, this._next, dur);
-      this._step++;
-      this._next += dur;
-    }
+  fullVolume() { /* spåren spelas redan på full nivå */ }
+
+  /** Spotify: 0 = varm musik, 1 = dämpad + svajig (filter + mild playbackRate på calm-spåret). */
+  setSag(v) {
+    this.sag = Math.max(0, Math.min(1, v));
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.calmFilter.frequency.setTargetAtTime(20000 * Math.pow(0.06, this.sag), now, 0.15);
+    const a = this.tracks.calm?.a;
+    if (a) a.playbackRate = 1 - this.sag * 0.12;
   }
 
-  _osc(type, freq, t, len, vol, dest) {
-    const c = this.ctx;
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = type;
-    o.frequency.value = freq;
-    if (this.sag > 0) o.detune.value = -this.sag * 700;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g).connect(dest);
-    o.start(t);
-    o.stop(t + len + 0.05);
+  // ----- Spår 2: minnesljud -----
+  memoriesIn() {
+    if (!this.ctx || this.memoriesActive) return;
+    this.memoriesActive = true;
+    const m = this.tracks.memories;
+    if (m) m.a.currentTime = 0;
+    this._apply();
   }
 
-  _playStep(i, t, dur) {
-    const d = this.musicGain;
-    if (this.mode === 'calm') {
-      const m = CALM_MELODY[i % CALM_MELODY.length];
-      if (m) {
-        this._osc('sine', N(m), t, 1.1, 0.35, d);
-        this._osc('sine', N(m + 12), t, 0.5, 0.12, d); // speldosa-klang
-      }
-      if (i % 8 === 0) {
-        const ch = CALM_CHORDS[(i / 8) % CALM_CHORDS.length | 0];
-        ch.forEach((n) => this._osc('triangle', N(n), t, dur * 7, 0.09, d));
-      }
-    } else {
-      const m = CHASE_MELODY[i % CHASE_MELODY.length];
-      this._osc('square', N(m), t, dur * 0.9, 0.07, d);
-      if (i % 2 === 0) this._osc('triangle', N(CHASE_BASS[(i / 2) % CHASE_BASS.length | 0]), t, dur * 1.8, 0.28, d);
-      if (i % 4 === 2) this._noise(t, 0.05, 0.12, 6000, d);
-      if (i % 8 === 0) this._osc('sine', 60, t, 0.2, 0.4, d);
-    }
+  memoriesOut() {
+    if (!this.ctx || !this.memoriesActive) return;
+    this.memoriesActive = false;
+    this._apply();
   }
 
   _noise(t, len, vol, hp = 2000, dest = this.sfxGain) {
@@ -148,36 +144,6 @@ export class AudioDirector {
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     s.connect(f).connect(g).connect(dest);
     s.start(t);
-  }
-
-  fullVolume() {
-    if (this.ctx) this.musicGain.gain.setTargetAtTime(0.9, this.ctx.currentTime, 0.8);
-  }
-
-  /** Spotify: 0 = normalt, 1 = maximalt svaj/burkigt. */
-  setSag(v) {
-    this.sag = Math.max(0, Math.min(1, v));
-    if (this.musicLP) this.musicLP.frequency.setTargetAtTime(9000 - this.sag * 8200, this.ctx.currentTime, 0.1);
-  }
-
-  // ----- Lager 2: minnesljud -----
-  memoriesIn() {
-    if (!this.ctx || this.memoriesActive) return;
-    this.memoriesActive = true;
-    const t = this.ctx.currentTime;
-    this.memEl.currentTime = 0;
-    this.memEl.play().catch(() => {});
-    if (this.memSrc) this.memGain.gain.setTargetAtTime(0.9, t, 0.27);
-    this.musicGain.gain.setTargetAtTime(0.06, t, 0.27);
-  }
-
-  memoriesOut() {
-    if (!this.ctx || !this.memoriesActive) return;
-    this.memoriesActive = false;
-    const t = this.ctx.currentTime;
-    if (this.memSrc) this.memGain.gain.setTargetAtTime(0, t, 0.27);
-    this.musicGain.gain.setTargetAtTime(this.mode === 'chase' ? 0.42 : 0.5, t, 0.27);
-    setTimeout(() => { if (!this.memoriesActive) this.memEl.pause(); }, 1200);
   }
 
   // ----- Lager 3: effekter -----

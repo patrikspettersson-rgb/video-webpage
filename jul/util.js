@@ -31,8 +31,63 @@ export function fullCanvas(parent) {
   fit();
   o.fit = fit;
   window.addEventListener('resize', fit);
-  o.destroy = () => window.removeEventListener('resize', fit);
+  // Vyn kan bli synlig/ändra storlek efter skapandet (t.ex. app som monteras i DOM efteråt).
+  let ro = null;
+  if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(() => fit()); ro.observe(parent); }
+  const raf = requestAnimationFrame(fit);
+  o.destroy = () => { window.removeEventListener('resize', fit); ro?.disconnect(); cancelAnimationFrame(raf); };
   return o;
+}
+
+const IMGS = new Map();
+/** URL till en fil i jul/assets/. */
+export const assetUrl = (name) => new URL('./assets/' + name, import.meta.url).href;
+/** Cachad bildladdning; returnerar Image (kan vara ofärdig — kolla .complete / isReady). */
+export function img(name) {
+  let i = IMGS.get(name);
+  if (!i) {
+    i = new Image();
+    i.decoding = 'async';
+    i.src = assetUrl(name);
+    IMGS.set(name, i);
+  }
+  return i;
+}
+export const isReady = (i) => !!i && i.complete && i.naturalWidth > 0;
+
+/**
+ * Ritar en självlysande WebP-sprite (mix-blend screen + mjuk radial glöd, aldrig fyrkantiga kanter).
+ * Faller tillbaka på ritade formen om bilden inte hunnit laddas.
+ */
+export function drawSprite(g, name, x, y, size, t = 0, opt = {}) {
+  const im = img(name);
+  if (!isReady(im)) { opt.fallback?.(); return false; }
+  const a = opt.alpha ?? 1;
+  const bob = opt.bob === false ? 0 : Math.sin(t * 3) * size * 0.04;
+  const rot = opt.rot ?? (opt.bob === false ? 0 : Math.sin(t * 2) * 0.06);
+  const ar = im.naturalWidth / im.naturalHeight;
+  const w = size * 2 * (ar > 1 ? 1 : ar), h = w / ar;
+  g.save();
+  g.globalAlpha = a;
+  g.translate(x, y + bob);
+  const glow = g.createRadialGradient(0, 0, size * 0.2, 0, 0, size * 1.7);
+  glow.addColorStop(0, (opt.glow || '#7dffb0') + '66');
+  glow.addColorStop(1, '#0000');
+  g.fillStyle = glow;
+  g.beginPath(); g.arc(0, 0, size * 1.7, 0, 7); g.fill();
+  g.rotate(rot);
+  if (opt.flip) g.scale(-1, 1);
+  g.globalCompositeOperation = opt.blend ?? 'screen';
+  if (opt.round) { g.beginPath(); g.arc(0, 0, Math.min(w, h) / 2, 0, 7); g.clip(); }
+  g.drawImage(im, -w / 2, -h / 2, w, h);
+  g.restore();
+  return true;
+}
+
+/** Swish-anden: äkta WebP-sprite, ritad SVG-figur som reserv. */
+export function drawSpiritArt(g, x, y, r, t, opt = {}) {
+  const ok = drawSprite(g, 'swish-spirit.webp', x, y - r * 0.1, r * 1.5, t, { alpha: opt.alpha, glow: opt.color });
+  if (!ok) drawSpirit(g, x, y, r, t, opt);
 }
 
 /** Ritar den lilla Swish-anden (glödande grön/vit siluett). */
