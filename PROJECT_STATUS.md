@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-22 13:32 CET
+- **Senast uppdaterad:** 2026-12-22 14:22 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `c4c6f72` — ORDER #006: Filmisk Narnia-resa, 3-spårs MP3-ljudregi, målade assets, Spotify 3D, lagat Instagram Live
+- **Senaste commit:** `97a8869` — ORDER #007: Jordade Narnia-lyktor, drömlika minnen, ren julmusik, Spotify 3D-cirkel & Instagram DOM-fix
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #006 (Grafik-, film- & ljuduppgradering /jul/ + Spotify 3D + Instagram Live)
+- **Senaste hanterade order:** ORDER #007 (Jordade Narnia-lyktor, drömlika minnen, ren julmusik, Spotify 3D-cirkel & rotorsaksfix för Instagram)
 
 ## Fas-checklista (enligt SPEC.md)
 
