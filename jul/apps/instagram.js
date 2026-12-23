@@ -1,110 +1,58 @@
 /**
- * Scen 7 — Instagram Live (ORDER #012): Interaktivt live-flöde ("Svara & avslöja anden").
+ * Scen 7 — Instagram Live (ORDER #015): Avskalat bild- & gåtspel med 4 klickbara objekt i bilden.
  * Behåller rena vardagsrumsgrafiken (instagram-bg.webp), LIVE-headern, stigande hjärtan,
- * glöggpils-skjutkänslan och 4 ande-poser + Pixie-röst.
- * 3 rappa avslöjande-rundor:
- *   Fas 1 ('CLUE'): Anden gömmer sig bakom fejk-kloner och chattar kaxigt medan @tomten/@julmor ger ledtråd.
- *                   Spelaren svarar via 3 snabbsvarsknappar ovanför chatten.
- *   Fas 2 ('SHOOT'): Rätt svar avslöjar anden helt lysande — skjut med glöggpilen (totalt 4 träffar -> vinst!).
+ * glöggpils-skjutkänslan och 2.5D-ande-poser + musikaliska ljudeffekter.
+ *   Fas 1 ('riddle'): 1 luftig gåtbubbla från @swish_anden + 4 klickbara objekt (hotspots) i bilden.
+ *   Fas 2 ('shoot'):  Rätt objekt blixtrar i guld och avslöjar anden -> skjut med glöggpilen (3 rundor = vinst!).
  */
 import { createApp } from './common.js';
 import { rand, el, assetUrl } from '../util.js';
 import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 
-export const IG_ROUNDS = [
+export const IG_HOTSPOTS = [
+  { id: 'gran', label: 'Granen', icon: '🎄', x: 0.20, y: 0.48 },
+  { id: 'spis', label: 'Öppna spisen', icon: '🔥', x: 0.48, y: 0.46 },
+  { id: 'fonster', label: 'Fönstret', icon: '🪟', x: 0.76, y: 0.34 },
+  { id: 'fatolj', label: 'Fåtöljen', icon: '🛋️', x: 0.76, y: 0.62 },
+];
+
+export const IG_RIDDLES = [
   {
     id: 0,
-    hitsNeeded: 1,
-    anchor: { x: 0.26, y: 0.44 },
-    soundType: 'laugh',
-    soundHint: '🔊 fnittrar prasslande…',
-    spiritChat: ['@swish_anden', 'Här luktar det barr och allt som prasslar ligger runt mina fötter 🎁'],
-    clueChat: ['@tomten', 'Ledtråd: Leta där stjärnan lyser allra högst upp!'],
-    options: [
-      { id: 'tree', label: '🔦 Lys på granen', reply: 'Lyser på granen! 🔦', correct: true },
-      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: false },
-      { id: 'window', label: '🪟 Kika mot fönstret', reply: 'Kikar mot fönstret! 🪟', correct: false },
-    ],
+    target: 'spis',
+    riddle: 'Jag slukar ved för att leva, men slocknar direkt om du bjuder på något att dricka. Var gömmer jag mig?',
+    soundType: 'hot',
   },
   {
     id: 1,
-    hitsNeeded: 1,
-    anchor: { x: 0.52, y: 0.48 },
-    soundType: 'hot',
-    soundHint: '🔊 flämtar: oij vad hett!',
-    spiritChat: ['@swish_anden', 'Puh, det sprakar hett under tomteluvan — snart smälter ju glittret!'],
-    clueChat: ['@julmor', 'Ledtråd: Precis där tomten torkar sina blöta stövlar!'],
-    options: [
-      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: true },
-      { id: 'sofa', label: '🛋️ Lyft fåtöljkudden', reply: 'Lyfter fåtöljkudden! 🛋️', correct: false },
-      { id: 'tree', label: '🔦 Lys på granen', reply: 'Lyser på granen! 🔦', correct: false },
-    ],
+    target: 'fonster',
+    riddle: 'Jag skiljer kyla från värme men låter ändå både månsken och nyfikna blickar gå rakt igenom. Var är jag?',
+    soundType: 'shiver',
   },
   {
     id: 2,
-    hitsNeeded: 2,
-    anchor: { x: 0.74, y: 0.36 },
-    soundType: 'shiver',
-    soundHint: '🔊 huttrar: brrr!',
-    spiritChat: ['@swish_anden', 'Frosten ritar silverblommor bredvid mig och månen kikar rakt in!'],
-    clueChat: ['@tomten', 'Ledtråd: Sikta där snöflingorna knackar utifrån!'],
-    options: [
-      { id: 'window', label: '🪟 Kika mot fönstret', reply: 'Kikar mot fönstret! 🪟', correct: true },
-      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: false },
-      { id: 'sofa', label: '🛋️ Lyft fåtöljkudden', reply: 'Lyfter fåtöljkudden! 🛋️', correct: false },
-    ],
+    target: 'fatolj',
+    riddle: 'Jag har både rygg och två armar, men kan varken klappa händerna eller resa mig upp. Hitta mig!',
+    soundType: 'laugh',
+  },
+  {
+    id: 3,
+    target: 'gran',
+    riddle: 'Jag står stadigt på en fot med stjärna i topp och vaktar hemligheter i prasslande papper.',
+    soundType: 'laugh',
   },
 ];
 
-const TOTAL_HITS = IG_ROUNDS.reduce((a, r) => a + r.hitsNeeded, 0); // 4 träffar totalt
+// Kör 3 rappa rundor per omgång (4:e reservgåtan för gran ligger i IG_RIDDLES)
+export const IG_ROUNDS = IG_RIDDLES.slice(0, 3);
+const TOTAL_HITS = IG_ROUNDS.length; // 3 rundor = 3 träffar till vinst
 
-const CLONE_ANCHORS = [
-  { x: 0.76, y: 0.60 },
-  { x: 0.24, y: 0.30 },
-  { x: 0.72, y: 0.38 },
-  { x: 0.32, y: 0.60 },
-];
-
-const WRONG_CHAT = [
-  ['@nisse', 'Haha fel gömställe! Läs tomtens tips!'],
-  ['@julmor', 'Nästan! Kolla ledtråden i chatten!'],
-  ['@nisse', 'Fel knapp — testa tipset ovanför!'],
-];
-
-const HIT_CHAT = [
-  ['@tomten', 'Mitt i prick! 🎯'],
-  ['@julmor', 'Snyggt glöggskott! ✨'],
-  ['@nisse', 'Rakt på Swish-anden! 💥'],
-];
-
-function makeEntity(anchor, real, kind = '') {
-  return {
-    ax: anchor.x,
-    ay: anchor.y,
-    x: anchor.x,
-    y: anchor.y,
-    vx: rand(-0.07, 0.07),
-    vy: rand(-0.05, 0.05),
-    phase: rand(0, Math.PI * 2),
-    real,
-    kind,
-  };
-}
-
-function buildRoundEntities(roundIdx) {
-  const rd = IG_ROUNDS[Math.min(roundIdx, IG_ROUNDS.length - 1)];
-  const real = makeEntity(rd.anchor, true);
-  const clones = [
-    makeEntity(CLONE_ANCHORS[roundIdx % CLONE_ANCHORS.length], false, 'shades'),
-    makeEntity(CLONE_ANCHORS[(roundIdx + 1) % CLONE_ANCHORS.length], false, 'hat2'),
-  ];
-  return { real, clones };
-}
+const hotspotById = (id) => IG_HOTSPOTS.find((h) => h.id === id) || IG_HOTSPOTS[0];
 
 export function mount(ctx) {
-  let stageEl = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
-  let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, repliesEl = null, listenBtn = null, bannerEl = null;
-  let actorNodes = [], chatKey = '', replyKey = '', layoutId = 0, builtLayoutId = -1;
+  let stageEl = null, hotspotsEl = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
+  let viewersEl = null, sendFill = null, hudRightEl = null, bubbleEl = null, toastEl = null;
+  let spiritBtn = null, hotspotNodes = new Map();
   let errBox = null;
 
   const showErr = (host, err) => {
@@ -149,16 +97,15 @@ export function mount(ctx) {
       fullBody: true,
       init(help) {
         const total = help ? 38 : 30;
-        layoutId++;
         const r0 = IG_ROUNDS[0];
+        const spot = hotspotById(r0.target);
         return {
           status: 'play',
           t: 0,
           total,
           time: total,
           round: 0,
-          phase: 'CLUE', // 'CLUE' | 'SHOOT'
-          roundHits: 0,
+          phase: 'riddle', // 'riddle' | 'shoot'
           hits: 0,
           totalHits: TOTAL_HITS,
           pen: 0,
@@ -166,15 +113,17 @@ export function mount(ctx) {
           help: Boolean(help),
           spiritMood: 'laugh',
           spiritMoodT: 0,
-          voiceWaveT: 1.25,
-          lastVoiceType: r0.soundType,
-          chat: [[r0.spiritChat[0], r0.spiritChat[1], r0.soundHint], r0.clueChat],
+          spiritPos: { x: spot.x, y: spot.y },
+          wrongHotspot: null,
+          wrongT: 0,
+          flashHotspot: null,
+          flashT: 0,
+          toast: '',
+          toastT: 0,
           viewers: 1240,
           hearts: [],
           glitter: [],
           fx: [],
-          layoutId,
-          ...buildRoundEntities(0),
         };
       },
       reduce(s, a) {
@@ -185,35 +134,24 @@ export function mount(ctx) {
             s.total += 6;
             return s;
           }
-          if (a.type === 'listen' && s.status === 'play') {
-            const rd = IG_ROUNDS[s.round];
-            if (rd) {
-              ctx.audio.unlock?.();
-              ctx.audio.playSpiritVoice?.(rd.soundType);
-              s.lastVoiceType = rd.soundType;
-              s.voiceWaveT = 1.25;
-              s.spiritMood = rd.soundType === 'shiver' ? 'shiver' : 'laugh';
-              s.spiritMoodT = 0.9;
-            }
-            return s;
-          }
           if (a.type === 'tick') {
             const dt = Math.min(0.05, a.dt || 0.016);
             s.t += dt;
             if (s.spiritMoodT > 0) s.spiritMoodT = Math.max(0, s.spiritMoodT - dt);
-            if (s.voiceWaveT > 0) s.voiceWaveT = Math.max(0, s.voiceWaveT - dt);
-            s.time -= dt;
-            for (const e of [s.real, ...s.clones]) {
-              const spd = s.phase === 'SHOOT' && e.real ? 1.1 : 0.7;
-              e.x += e.vx * dt * spd;
-              e.y += e.vy * dt * spd;
-              if (Math.abs(e.x - e.ax) > 0.09 || e.x < 0.16 || e.x > 0.84) e.vx *= -1;
-              if (Math.abs(e.y - e.ay) > 0.07 || e.y < 0.24 || e.y > 0.62) e.vy *= -1;
-              e.x = Math.min(0.84, Math.max(0.16, e.x));
-              e.y = Math.min(0.62, Math.max(0.24, e.y));
+            if (s.wrongT > 0) {
+              s.wrongT = Math.max(0, s.wrongT - dt);
+              if (s.wrongT === 0) s.wrongHotspot = null;
             }
-            if (s.phase === 'SHOOT' && Math.random() < dt * 8) {
-              s.glitter.push({ x: s.real.x + rand(-0.05, 0.05), y: s.real.y + rand(-0.05, 0.05), t: 0 });
+            if (s.flashT > 0) {
+              s.flashT = Math.max(0, s.flashT - dt);
+              if (s.flashT === 0) s.flashHotspot = null;
+            }
+            if (s.toastT > 0) {
+              s.toastT = Math.max(0, s.toastT - dt);
+              if (s.toastT === 0) s.toast = '';
+            }
+            if (s.phase === 'shoot' && Math.random() < dt * 8) {
+              s.glitter.push({ x: s.spiritPos.x + rand(-0.05, 0.05), y: s.spiritPos.y + rand(-0.05, 0.05), t: 0 });
             }
             s.glitter = s.glitter.filter((g) => (g.t += dt) < 0.55);
             if (Math.random() < dt * 3) s.hearts.push({ x: rand(0.78, 0.94), y: 0.86, v: rand(0.14, 0.25), p: rand(0, 6) });
@@ -221,83 +159,64 @@ export function mount(ctx) {
             s.hearts = s.hearts.filter((hh) => hh.y > 0.18);
             s.viewers += Math.round(rand(-2, 7));
             s.fx = s.fx.filter((f) => (f.t += dt) < 0.85);
+            s.time -= dt;
             s.send = Math.min(100, Math.max(0, (1 - s.time / s.total) * 100 + s.pen));
             if (s.send >= 100 || s.time <= 0) {
               s.status = 'lose';
               s.loseMsg = 'Sändningen gick ut — anden hann skicka!';
             }
           }
-          if (a.type === 'reply' && s.status === 'play' && s.phase === 'CLUE') {
+          if (a.type === 'pickHotspot' && s.status === 'play' && s.phase === 'riddle') {
             ctx.audio.unlock?.();
             const rd = IG_ROUNDS[s.round];
-            const opt = rd?.options.find((o) => o.id === a.optionId);
-            if (!opt) return s;
-            s.chat.push(['@du', opt.reply]);
-            while (s.chat.length > 3) s.chat.shift();
-            ctx.audio.sfx('chat');
-            if (opt.correct) {
-              s.phase = 'SHOOT';
-              s.roundHits = 0;
+            if (!rd) return s;
+            if (a.hotspotId === rd.target) {
+              const spot = hotspotById(rd.target);
+              s.phase = 'shoot';
+              s.flashHotspot = rd.target;
+              s.flashT = 0.45;
+              s.wrongHotspot = null;
+              s.toast = '';
+              s.toastT = 0;
+              s.spiritPos = { x: spot.x, y: spot.y };
               s.spiritMood = 'shock';
               s.spiritMoodT = 1.2;
               ctx.audio.sfx('glitter');
               ctx.audio.playSpiritVoice?.('shock');
               for (let i = 0; i < 8; i++) {
-                s.hearts.push({ x: rand(0.25, 0.88), y: rand(0.65, 0.9), v: rand(0.18, 0.34), p: rand(0, 6) });
+                s.hearts.push({ x: rand(0.22, 0.88), y: rand(0.62, 0.9), v: rand(0.18, 0.34), p: rand(0, 6) });
               }
-              s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: 'AVSLÖJAD! SKJUT! 🎯', combo: true });
+              s.fx.push({ x: spot.x, y: spot.y, t: 0, txt: 'AVSLÖJAD! SKJUT! 🎯', combo: true });
             } else {
-              s.pen += 12;
-              ctx.audio.sfx('hurt');
-              s.chat.push(WRONG_CHAT[(Math.random() * WRONG_CHAT.length) | 0]);
-              while (s.chat.length > 3) s.chat.shift();
-              s.fx.push({ x: 0.5, y: 0.42, t: 0, txt: 'Fel gömställe! Läs tipset!' });
+              s.pen += 10;
+              s.wrongHotspot = a.hotspotId;
+              s.wrongT = 0.42;
+              s.toast = 'Haha, kallt! Tänk en gång till...';
+              s.toastT = 1.8;
+              ctx.audio.sfx('tap');
+              ctx.audio.playSpiritVoice?.('laugh');
             }
           }
-          if (a.type === 'tapActor' && s.status === 'play') {
+          if (a.type === 'tapSpirit' && s.status === 'play' && s.phase === 'shoot') {
             ctx.audio.unlock?.();
             ctx.audio.sfx('dart');
-            if (s.phase !== 'SHOOT') {
-              s.fx.push({ x: 0.5, y: 0.44, t: 0, txt: 'Svara i chatten först! 💬' });
-              return s;
-            }
-            if (a.real) {
-              s.hits++;
-              s.roundHits++;
-              s.spiritMood = s.hits >= s.totalHits ? 'dizzy' : 'shock';
-              s.spiritMoodT = 0.85;
-              ctx.audio.sfx('glitter');
-              ctx.audio.playSpiritVoice?.(s.hits >= s.totalHits ? 'dizzy' : 'hit');
-              s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: `✨ ${s.hits}/${s.totalHits}` });
-              s.chat.push(HIT_CHAT[(Math.random() * HIT_CHAT.length) | 0]);
-              while (s.chat.length > 3) s.chat.shift();
-              ctx.audio.sfx('chat');
+            s.hits++;
+            s.spiritMood = s.hits >= s.totalHits ? 'dizzy' : 'shock';
+            s.spiritMoodT = 0.85;
+            ctx.audio.sfx('glitter');
+            ctx.audio.playSpiritVoice?.(s.hits >= s.totalHits ? 'dizzy' : 'hit');
+            s.fx.push({ x: s.spiritPos.x, y: s.spiritPos.y, t: 0, txt: `✨ ${s.hits}/${s.totalHits}` });
 
-              const rd = IG_ROUNDS[s.round];
-              if (s.hits >= s.totalHits) {
-                s.status = 'win';
-                ctx.audio.sfx('chime', 3);
-              } else if (s.roundHits >= rd.hitsNeeded) {
-                s.round = Math.min(IG_ROUNDS.length - 1, s.round + 1);
-                s.phase = 'CLUE';
-                s.roundHits = 0;
-                layoutId++;
-                s.layoutId = layoutId;
-                Object.assign(s, buildRoundEntities(s.round));
-                const nextRd = IG_ROUNDS[s.round];
-                s.voiceWaveT = 1.25;
-                s.lastVoiceType = nextRd.soundType;
-                s.chat.push([nextRd.spiritChat[0], nextRd.spiritChat[1], nextRd.soundHint], nextRd.clueChat);
-                while (s.chat.length > 3) s.chat.shift();
-                ctx.audio.playSpiritVoice?.(nextRd.soundType, { delay: 0.18 });
-              } else {
-                s.real.ax = s.real.x < 0.5 ? 0.72 : 0.28;
-                s.real.x = s.real.ax;
-              }
+            if (s.hits >= s.totalHits) {
+              s.status = 'win';
+              ctx.audio.sfx('chime', 3);
             } else {
-              s.pen += 8;
-              ctx.audio.sfx('hurt');
-              s.fx.push({ x: 0.5, y: 0.44, t: 0, txt: 'Det var en klon! 💨' });
+              s.round = Math.min(IG_ROUNDS.length - 1, s.round + 1);
+              s.phase = 'riddle';
+              const nextRd = IG_ROUNDS[s.round];
+              const nextSpot = hotspotById(nextRd.target);
+              s.spiritPos = { x: nextSpot.x, y: nextSpot.y };
+              ctx.audio.playSpiritVoice?.('talk', { delay: 0.16 });
             }
           }
           if (a.type === 'miss' && s.status === 'play') {
@@ -309,7 +228,9 @@ export function mount(ctx) {
         return s;
       },
       setup(view, dispatch, getState) {
+        preloadSpiritPoses();
         stageEl = el('div', 'ig-stage');
+        hotspotsEl = el('div', 'ig-hotspots');
         actorsEl = el('div', 'ig-actors');
         heartsEl = el('div', 'ig-hearts');
         fxEl = el('div', 'ig-fx');
@@ -317,127 +238,101 @@ export function mount(ctx) {
         const hud = el('div', 'ig-live', '<span class="live-badge">LIVE</span><span class="viewers">👁 <b class="vw">1 240</b> tittare</span>');
         hudRightEl = el('div', 'ig-hud-right', `⏱ 30.0 s   🎯 0/${TOTAL_HITS}`);
         const send = el('div', 'ig-send', '<div class="lbl" style="color:#fff">AVSLÖJA & KAPA LIVE-SÄNDNINGEN</div><div class="bar"><i></i></div>');
-        bannerEl = el('div', 'ig-phase-banner', 'Runda 1/3 — Lyssna & svara i chatten!');
-        const dockEl = el('div', 'ig-dock');
-        listenBtn = el('button', 'ig-listen-btn', '<span class="ig-listen-wave">🔊<i></i><i></i></span> Lyssna efter anden');
-        listenBtn.type = 'button';
-        listenBtn.addEventListener('click', (e) => {
+        toastEl = el('div', 'ig-toast');
+        toastEl.hidden = true;
+        bubbleEl = el('div', 'ig-riddle-bubble');
+
+        // 4 klickbara objekt direkt på vardagsrumsbilden
+        for (const spot of IG_HOTSPOTS) {
+          const btn = el('button', 'ig-hotspot', `<span class="ig-hs-icon">${spot.icon}</span><span class="ig-hs-lbl">${spot.label}</span>`);
+          btn.type = 'button';
+          btn.dataset.hotspot = spot.id;
+          btn.style.left = `${(spot.x * 100).toFixed(1)}%`;
+          btn.style.top = `${(spot.y * 100).toFixed(1)}%`;
+          btn.setAttribute('aria-label', spot.label);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dispatch({ type: 'pickHotspot', hotspotId: spot.id });
+          });
+          hotspotsEl.appendChild(btn);
+          hotspotNodes.set(spot.id, btn);
+        }
+
+        // Äkta anden (visas & skjuts i fas 'shoot')
+        spiritBtn = el('button', 'ig-actor real ig-revealed-spirit');
+        spiritBtn.type = 'button';
+        spiritBtn.hidden = true;
+        spiritBtn.setAttribute('aria-label', 'Swish-anden');
+        spiritBtn.innerHTML = `<img src="${assetUrl(spiritPoseName('shock'))}" alt="" draggable="false">`;
+        spiritBtn.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
-          dispatch({ type: 'listen' });
+          const cur = getState();
+          shootDart(cur.spiritPos.x, cur.spiritPos.y, cur.phase === 'shoot');
+          dispatch({ type: 'tapSpirit' });
         });
-        repliesEl = el('div', 'ig-replies');
-        chatEl = el('div', 'ig-chat ig-chat-interactive');
-        dockEl.append(listenBtn, repliesEl, chatEl);
-        stageEl.append(actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, bannerEl, dockEl);
+        actorsEl.appendChild(spiritBtn);
+
+        stageEl.append(hotspotsEl, actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, toastEl, bubbleEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');
         sendFill = send.querySelector('i');
         view.stageEl = stageEl;
-        ctx.audio.playSpiritVoice?.(IG_ROUNDS[0].soundType, { delay: 0.15 });
+        ctx.audio.playSpiritVoice?.('talk', { delay: 0.15 });
         view.onRestart = () => {
-          chatKey = '';
-          replyKey = '';
-          builtLayoutId = -1;
-          ctx.audio.playSpiritVoice?.(IG_ROUNDS[0].soundType, { delay: 0.15 });
+          ctx.audio.playSpiritVoice?.('talk', { delay: 0.15 });
         };
 
         stageEl.addEventListener('pointerdown', (e) => {
-          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-reply') || e.target.closest?.('.ig-listen-btn')) return;
+          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-hotspot')) return;
           const r = stageEl.getBoundingClientRect();
           const nx = r.width ? (e.clientX - r.left) / r.width : 0.5;
           const ny = r.height ? (e.clientY - r.top) / r.height : 0.5;
           shootDart(nx, ny, false);
           dispatch({ type: 'miss' });
         });
-
-        view.buildActors = (s) => {
-          preloadSpiritPoses();
-          builtLayoutId = s.layoutId;
-          actorsEl.innerHTML = '';
-          actorNodes = [];
-          const mk = (ent, real, idx) => {
-            const b = el('button', 'ig-actor' + (real ? ' real' : ' decoy ' + (ent.kind || '')));
-            b.type = 'button';
-            b.dataset.real = real ? '1' : '0';
-            b.dataset.idx = String(idx);
-            b.setAttribute('aria-label', real ? 'Äkta ande' : 'Klon');
-            b.innerHTML = `<img src="${assetUrl(real ? spiritPoseName('idle') : 'instagram-decoy.webp')}" alt="" draggable="false">`;
-            b.addEventListener('pointerdown', (e) => {
-              e.stopPropagation();
-              const cur = getState();
-              const target = real ? cur.real : cur.clones[idx];
-              shootDart(target?.x ?? 0.5, target?.y ?? 0.5, real && cur.phase === 'SHOOT');
-              dispatch({ type: 'tapActor', real, idx });
-            });
-            actorsEl.appendChild(b);
-            actorNodes.push({ node: b, real, idx });
-          };
-          s.clones.forEach((c, idx) => mk(c, false, idx));
-          mk(s.real, true, -1);
-        };
-
-        view.buildReplies = (s) => {
-          const rd = IG_ROUNDS[s.round];
-          const rk = `${s.round}:${s.phase}:${s.help ? 1 : 0}`;
-          if (rk === replyKey) return;
-          replyKey = rk;
-          repliesEl.innerHTML = '';
-          if (!rd || s.phase !== 'CLUE') {
-            repliesEl.hidden = true;
-            if (listenBtn) listenBtn.hidden = true;
-            return;
-          }
-          repliesEl.hidden = false;
-          if (listenBtn) listenBtn.hidden = false;
-          for (const opt of rd.options) {
-            const btn = el('button', 'ig-reply' + (s.help && opt.correct ? ' help-correct' : ''), opt.label);
-            btn.type = 'button';
-            btn.dataset.optId = opt.id;
-            btn.dataset.correct = opt.correct ? '1' : '0';
-            btn.addEventListener('click', (e) => {
-              e.stopPropagation();
-              dispatch({ type: 'reply', optionId: opt.id });
-            });
-            repliesEl.appendChild(btn);
-          }
-        };
       },
-      render(s, view) {
+      render(s) {
         try {
-          if (builtLayoutId !== s.layoutId) view.buildActors(s);
-          view.buildReplies(s);
-
           const w = stageEl.clientWidth || window.innerWidth || 390;
           const h = stageEl.clientHeight || window.innerHeight || 700;
-          for (const item of actorNodes) {
-            const ent = item.real ? s.real : s.clones[item.idx];
-            if (!ent) continue;
-            const bob = Math.sin(s.t * 3.2 + (ent.phase || 0)) * 6;
-            const scale = item.real && s.phase === 'SHOOT' ? 1.18 : 1;
-            item.node.style.transform = `translate3d(${(ent.x * w - 48).toFixed(1)}px, ${(ent.y * h - 48 + bob).toFixed(1)}px, 0) scale(${scale})`;
-            if (item.real) {
-              const mood = s.spiritMoodT > 0 ? s.spiritMood : (s.phase === 'SHOOT' ? 'shock' : 'laugh');
-              const wantSrc = assetUrl(spiritPoseName(mood));
-              const imgEl = item.node.querySelector('img');
-              if (imgEl && imgEl.getAttribute('src') !== wantSrc) imgEl.setAttribute('src', wantSrc);
-              item.node.classList.toggle('ig-hidden-spirit', s.phase === 'CLUE');
-              item.node.classList.toggle('ig-revealed-spirit', s.phase === 'SHOOT');
+          const rd = IG_ROUNDS[s.round] || IG_ROUNDS[0];
+
+          // Hotspots synliga i 'riddle', dolda i 'shoot'
+          hotspotsEl.hidden = s.phase !== 'riddle';
+          for (const spot of IG_HOTSPOTS) {
+            const btn = hotspotNodes.get(spot.id);
+            if (!btn) continue;
+            btn.classList.toggle('shake', s.wrongHotspot === spot.id && s.wrongT > 0);
+            btn.classList.toggle('flash-gold', s.flashHotspot === spot.id && s.flashT > 0);
+            btn.classList.toggle('help-target', s.help && s.phase === 'riddle' && rd.target === spot.id);
+          }
+
+          // Avslöjad ande i 'shoot'
+          spiritBtn.hidden = s.phase !== 'shoot';
+          if (s.phase === 'shoot') {
+            const bob = Math.sin(s.t * 4.2) * 5;
+            spiritBtn.style.transform = `translate3d(${(s.spiritPos.x * w - 48).toFixed(1)}px, ${(s.spiritPos.y * h - 48 + bob).toFixed(1)}px, 0) scale(1.18)`;
+            const mood = s.spiritMoodT > 0 ? s.spiritMood : 'shock';
+            const wantSrc = assetUrl(spiritPoseName(mood));
+            const imgEl = spiritBtn.querySelector('img');
+            if (imgEl && imgEl.getAttribute('src') !== wantSrc) imgEl.setAttribute('src', wantSrc);
+          }
+
+          // Endast EN ren, luftig gåtbubbla åt gången
+          if (bubbleEl) {
+            if (s.phase === 'riddle') {
+              bubbleEl.innerHTML = `<span class="ig-riddle-who">@swish_anden · ${s.round + 1}/${IG_ROUNDS.length}</span><span class="ig-riddle-txt">${rd.riddle}</span>`;
+              bubbleEl.classList.remove('shoot');
             } else {
-              item.node.style.opacity = s.phase === 'SHOOT' ? '0.32' : '0.92';
+              bubbleEl.innerHTML = `<span class="ig-riddle-who">🎯 Avslöjad!</span><span class="ig-riddle-txt">Tryck på anden för att skjuta glöggpilen!</span>`;
+              bubbleEl.classList.add('shoot');
             }
           }
 
-          if (listenBtn) {
-            listenBtn.classList.toggle('speaking', s.voiceWaveT > 0);
-          }
-
-          if (bannerEl) {
-            const rdNum = s.round + 1;
-            bannerEl.textContent = s.phase === 'CLUE'
-              ? `Runda ${rdNum}/${IG_ROUNDS.length} — Lyssna & svara i chatten för att avslöja anden!`
-              : `🎯 Anden avslöjad! Skjut med glöggpilen!`;
-            bannerEl.classList.toggle('shoot', s.phase === 'SHOOT');
+          if (toastEl) {
+            toastEl.hidden = !(s.toast && s.toastT > 0);
+            if (!toastEl.hidden) toastEl.textContent = s.toast;
           }
 
           if (hudRightEl) hudRightEl.textContent = `⏱ ${Math.max(0, s.time).toFixed(1)} s   🎯 ${s.hits}/${s.totalHits}`;
@@ -452,17 +347,6 @@ export function mount(ctx) {
             fxEl.innerHTML =
               s.glitter.map((g) => `<div class="ig-glitter" style="left:${(g.x * 100).toFixed(1)}%;top:${(g.y * 100).toFixed(1)}%;opacity:${(1 - g.t / 0.55).toFixed(2)}"></div>`).join('') +
               s.fx.map((f) => `<div class="ig-fx-item${f.combo ? ' ig-combo' : ''}" style="left:${(f.x * 100).toFixed(1)}%;top:${(f.y * 100 - 8 - f.t * 6).toFixed(1)}%;opacity:${(1 - f.t / 0.85).toFixed(2)}">${f.txt}</div>`).join('');
-          }
-          const waveFlag = s.voiceWaveT > 0 ? '1' : '0';
-          const key = waveFlag + '|' + s.chat.map((c) => c[0] + ':' + c[1] + ':' + (c[2] || '')).join('|');
-          if (chatEl && key !== chatKey) {
-            chatKey = key;
-            chatEl.innerHTML = s.chat.map(([u, m, sh]) => {
-              const soundSpan = sh
-                ? `<span class="ig-sound-tag${s.voiceWaveT > 0 ? ' active' : ''}">${sh}</span> `
-                : '';
-              return `<div><b>${u}</b>${soundSpan}${m}</div>`;
-            }).join('');
           }
         } catch (err) {
           showErr(stageEl, err);

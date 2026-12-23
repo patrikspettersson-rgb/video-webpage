@@ -172,22 +172,17 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 2) Jul-OS -> Instagram kluriga julgåtor (<=3 meddelanden)
-await test('Jul-OS -> Instagram: kluriga julgåtor (inga nyckelord), max 3 chattmeddelanden, fel svar & vinst', async () => {
+// ---------------------------------------------------------------- 2) Jul-OS -> Instagram 4 bild-hotspots, 1 gåtbubbla & 3 kluriga rundor
+await test('Jul-OS -> Instagram: 4 klickbara bild-hotspots, 1 gåtbubbla (ingen chattvägg), fel hotspot & 3 rundor till vinst', async () => {
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
-  for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-chat', '.ig-hearts', '.ig-fx']) {
+  for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-riddle-bubble', '.ig-toast', '.ig-hearts', '.ig-fx']) {
     const line = css.split('\n').find((l) => l.includes(sel) && l.includes('{'));
     assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
   }
 
-  const { IG_ROUNDS } = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
-  // Verifiera att ledtrådarna inte upprepar svarsknappens nyckelord bokstavligen
-  for (const [idx, rd] of IG_ROUNDS.entries()) {
-    const text = `${rd.spiritChat[1]} ${rd.clueChat[1]}`.toLowerCase();
-    for (const kw of ['granen', 'spisen', 'fönstret', 'fåtöljkudden']) {
-      assert(!text.includes(kw), `Runda ${idx + 1} ledtråd får inte innehålla "${kw}"`);
-    }
-  }
+  const { IG_ROUNDS, IG_HOTSPOTS, IG_RIDDLES } = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
+  assert(IG_HOTSPOTS.length === 4, '4 klickbara objekt-hotspots definierade');
+  assert(IG_ROUNDS.length === 3 && IG_RIDDLES.length === 4, '3 aktiva gåtrundor + 1 reservgåta');
 
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
   const stage = document.getElementById('stage');
@@ -198,19 +193,24 @@ await test('Jul-OS -> Instagram: kluriga julgåtor (inga nyckelord), max 3 chatt
   click(icons[1]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.ig-stage'), 'Instagram monterad via Jul-OS ikon-klick');
+  assert(!stage.querySelector('.ig-chat') && !stage.querySelector('.ig-replies') && !stage.querySelector('.ig-listen-btn'), 'ingen chattvägg, svarsrad eller lyssna-knapp');
 
   let guard = 0;
-  while (stage.querySelector('.ig-stage') && guard++ < 40) {
+  while (stage.querySelector('.ig-stage') && guard++ < 25) {
     pump(1);
-    const chatCount = stage.querySelectorAll('.ig-chat div').length;
-    assert(chatCount <= 3, `max 3 chattmeddelanden visas (hade ${chatCount})`);
-    const correctReply = stage.querySelector('.ig-reply[data-correct="1"]');
-    if (correctReply && !correctReply.closest('.ig-replies')?.hidden) {
-      click(correctReply);
+    const bubble = stage.querySelector('.ig-riddle-bubble');
+    assert(bubble && bubble.textContent.trim().length > 0, 'en ren gåtbubbla visas');
+    const hsWrap = stage.querySelector('.ig-hotspots');
+    if (hsWrap && !hsWrap.hidden) {
+      const roundIdx = Math.min(IG_ROUNDS.length - 1, Number((bubble.textContent.match(/(\d+)\/3/) || [, 1])[1]) - 1);
+      const targetId = IG_ROUNDS[roundIdx].target;
+      const btn = stage.querySelector(`.ig-hotspot[data-hotspot="${targetId}"]`);
+      assert(btn, `hotspot ${targetId} finns i bilden`);
+      click(btn);
       pump(2);
     } else {
       const realBtn = stage.querySelector('.ig-actor.real');
-      if (realBtn) click(realBtn, 'pointerdown');
+      if (realBtn && !realBtn.hidden) click(realBtn, 'pointerdown');
       pump(2);
     }
   }
@@ -222,35 +222,32 @@ await test('Jul-OS -> Instagram: kluriga julgåtor (inga nyckelord), max 3 chatt
 
   const h = await open('instagram');
   const { app } = h;
-  assert(app.getState().phase === 'CLUE' && app.getState().round === 0, 'startar i CLUE-fas runda 0');
-  const listenBtn = app.el.querySelector('.ig-listen-btn');
-  assert(listenBtn && listenBtn.textContent.includes('Lyssna efter anden'), '🔊 Lyssna efter anden-knapp finns');
-  const voicesBefore = voiceCalls.length;
-  click(listenBtn);
+  assert(app.getState().phase === 'riddle' && app.getState().round === 0, 'startar i riddle-fas runda 0');
+  const hotspots = app.el.querySelectorAll('.ig-hotspot');
+  assert(hotspots.length === 4, '4 klickbara hotspots i bilden');
+
+  const wrongId = IG_HOTSPOTS.find((x) => x.id !== IG_ROUNDS[0].target).id;
+  click(app.el.querySelector(`.ig-hotspot[data-hotspot="${wrongId}"]`));
   pump(2);
-  assert(voiceCalls.length > voicesBefore && voiceCalls[voiceCalls.length - 1] === 'laugh', 'Lyssna-knapp triggar rundans röstledtråd (laugh)');
-  const replies = app.el.querySelectorAll('.ig-reply');
-  assert(replies.length === 3, '3 snabbsvarsknappar visas i ig-dock');
-  const wrongBtn = app.el.querySelector('.ig-reply[data-correct="0"]');
-  click(wrongBtn);
-  pump(2);
-  assert(app.getState().pen === 12 && app.getState().phase === 'CLUE', 'fel svar ger +12 % utan frys');
-  assert(app.getState().chat.length <= 3, 'chatten visar max 3 senaste meddelanden');
+  assert(app.getState().pen === 10 && app.getState().phase === 'riddle', 'fel hotspot ger +10 % utan frys');
+  assert(!app.el.querySelector('.ig-toast')?.hidden, 'kort retfull toast visas vid fel val');
 
   let steps = 0;
-  while (app.getState().status === 'play' && steps++ < 30) {
+  while (app.getState().status === 'play' && steps++ < 20) {
     pump(1);
-    const okBtn = app.el.querySelector('.ig-reply[data-correct="1"]');
-    if (okBtn && !okBtn.closest('.ig-replies')?.hidden) {
-      click(okBtn);
+    const st = app.getState();
+    if (st.phase === 'riddle') {
+      const targetId = IG_ROUNDS[st.round].target;
+      click(app.el.querySelector(`.ig-hotspot[data-hotspot="${targetId}"]`));
       pump(2);
-      assert(app.getState().phase === 'SHOOT', 'rätt svar avslöjar anden (phase === SHOOT)');
+      assert(app.getState().phase === 'shoot', 'rätt hotspot avslöjar anden (phase === shoot)');
+      assert(app.el.querySelector('.ig-hotspots').hidden === true, 'hotspots döljs under shoot-fasen');
     } else {
       click(app.el.querySelector('.ig-actor.real'), 'pointerdown');
       pump(2);
     }
   }
-  assert(app.getState().status === 'win' && app.getState().hits === app.getState().totalHits, 'Instagram vinst efter 3 avslöjanden');
+  assert(app.getState().status === 'win' && app.getState().hits === 3, 'Instagram vinst efter 3 gåtrundor');
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);
@@ -405,21 +402,25 @@ await test('Swish: 1-lagers 3D-kassaskåp ([2, 4, 3]), live koppling, låspinne,
     assert(typeof ad.startCaptureBeam === 'function', 'AudioDirector.startCaptureBeam finns');
     assert(typeof ad.playIceCrack === 'function', 'AudioDirector.playIceCrack finns');
     ad.unlock();
-    for (const vt of ['laugh', 'hot', 'shiver', 'shock', 'talk', 'dizzy', 'escape']) {
+    for (const vt of ['laugh', 'talk', 'hit', 'shock', 'shiver', 'dizzy', 'escape', 'hot']) {
       ad.playSpiritVoice(vt);
     }
-    assert(ad.voiceDucked === true, 'duckForVoice aktiveras vid playSpiritVoice');
-    clearTimeout(ad._voiceDuckTimer);
+    assert(ad.voiceDucked === false, 'ingen aggressiv duckForVoice-pumpning vid musikaliska effekter');
+    ad.setPuzzleDucking(true);
+    assert(ad.puzzleDucked === true, 'setPuzzleDucking fungerar');
   } finally {
     window.AudioContext = origAC;
     globalThis.fetch = origFetch;
   }
 });
 
-// ---------------------------------------------------------------- 6) AR: radar-hysteres, smygmekanik & CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH
-await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS', async () => {
+// ---------------------------------------------------------------- 6) AR: radar-hysteres, smygmekanik & klampad CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH
+await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, klampad CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS', async () => {
   const arMod = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/ar.js')).href);
-  const { wrapDeltaYaw, stepArrowHysteresis, computeStealthState, computeGyroDragProgress, mountAR } = arMod;
+  const {
+    wrapDeltaYaw, stepArrowHysteresis, computeStealthState, computeGyroDragProgress,
+    clampBeamScreenPos, gyroSteerWithDeadzone, mountAR,
+  } = arMod;
 
   // ±180° wrap & hysteres-test
   assert(wrapDeltaYaw(181) === -179 && wrapDeltaYaw(-181) === 179 && wrapDeltaYaw(360) === 0, 'wrapDeltaYaw i [-180, +180]');
@@ -442,10 +443,16 @@ await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, CAPTURE_BEAM ->
   assert(computeStealthState(50).speedMult === 1.0, 'normal 32–75°/s -> 1.0x');
   assert(computeStealthState(90).speedMult === 1.75 && computeStealthState(90).tone === 'orange', 'ryckig > 75°/s -> 1.75x');
 
+  // Skärmklampning & gyro-dödzon (2,5°)
+  const c1 = clampBeamScreenPos(-2, 5);
+  const c2 = clampBeamScreenPos(3, -1);
+  assert(c1.nx === 0.20 && c1.ny === 0.66 && c2.nx === 0.80 && c2.ny === 0.20, 'clampBeamScreenPos håller [0.20..0.80] x [0.20..0.66]');
+  assert(gyroSteerWithDeadzone(2.4) === 0 && gyroSteerWithDeadzone(-2.5) === 0 && gyroSteerWithDeadzone(15) > 0, 'gyro-dödzon 2,5°');
+
   // Gyro-drag progress
   assert(computeGyroDragProgress(0, 0) === 0 && computeGyroDragProgress(0, -25) === 1, 'computeGyroDragProgress 0 -> 1 vid lutning neråt');
 
-  // Fullt AR-flöde: 5 träffar -> CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS
+  // Fullt AR-flöde: 5 träffar -> klampad CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS
   const { SensorController } = await import(pathToFileURL(path.join(ROOT, 'ar-test/sensors.js')).href);
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
   const stage = document.getElementById('stage');
@@ -458,13 +465,29 @@ await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, CAPTURE_BEAM ->
   for (let i = 0; i < 5; i++) ar.triggerHitForTest();
   assert(ar.getState().phase === 'CAPTURE_BEAM', '5 träffar -> CAPTURE_BEAM');
   ar.holdBeamForTest(true);
+
+  // Extrema gyro-utslag under CAPTURE_BEAM -> anden lämnar aldrig skärmens marginaler!
+  sensors._targetYaw = (sensors.yaw + 175) % 360;
+  sensors._targetPitch = 35;
+  pump(20, 40, () => {
+    const st = ar.getState();
+    if (st.phase === 'CAPTURE_BEAM') {
+      assert(st.nx >= 0.20 && st.nx <= 0.80 && st.ny >= 0.20 && st.ny <= 0.66, `CAPTURE_BEAM klampad (${st.nx.toFixed(2)}, ${st.ny.toFixed(2)})`);
+    }
+  });
+
+  // Balansera i målcirkeln -> 100 % -> GYRO_DRAG_TO_SWISH
+  sensors._targetYaw = sensors.yaw;
+  sensors._targetPitch = sensors.pitch;
+  ar.holdBeamForTest(true);
   pump(120, 40, () => {
     const st = ar.getState();
     if (st.phase === 'CAPTURE_BEAM') {
-      sensors._targetYaw = st.yaw;
-      sensors._targetPitch = st.pitch;
+      // Parera mjukt mot mitten
+      sensors._targetYaw = (sensors.yaw + (st.nx - 0.5) * 45 + 360) % 360;
+      sensors._targetPitch = Math.max(-35, Math.min(35, sensors.pitch - (st.ny - 0.44) * 35));
     }
-  }); // ~2.8s i låst sikte -> 100% -> GYRO_DRAG_TO_SWISH
+  });
   assert(ar.getState().phase === 'GYRO_DRAG_TO_SWISH', '100% stråle -> GYRO_DRAG_TO_SWISH (hade ' + ar.getState().phase + ')');
   ar.dragDownForTest(1);
   pump(35, 30); // drar/lutar in anden i Swish -> SWISH_BREACH

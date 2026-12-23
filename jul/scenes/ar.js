@@ -57,6 +57,22 @@ export function computeGyroDragProgress(lockPitch, curPitch, targetTiltDeg = 25,
   return pitchProg;
 }
 
+/** Hård skärmklampning under CAPTURE_BEAM så anden aldrig kan glida utanför bild. */
+export function clampBeamScreenPos(nx, ny) {
+  return {
+    nx: clamp(Number.isFinite(nx) ? nx : 0.5, 0.20, 0.80),
+    ny: clamp(Number.isFinite(ny) ? ny : 0.44, 0.20, 0.66),
+  };
+}
+
+/** Mjuk gyro-styrning med dödzon (default 2,5°) som i Spotify. */
+export function gyroSteerWithDeadzone(deg, deadzone = 2.5, maxDeg = 22) {
+  const d = Number(deg) || 0;
+  const abs = Math.abs(d);
+  if (abs <= deadzone) return 0;
+  return Math.sign(d) * clamp((abs - deadzone) / Math.max(1, maxDeg - deadzone), 0, 1);
+}
+
 /** Lättviktig, helt tyst ansiktsdetektor (FaceDetector API eller MediaPipe via CDN). */
 function createFaceDetector() {
   const det = { ready: false, detect: async () => [] };
@@ -137,14 +153,18 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   let spookHoldT = 0;
   let spookReactCooldown = 0;
 
-  // Gyro-fångststråle + fysisk gyro-sänkning state
+  // Gyro-fångststråle (låst i skärmkoordinater) + fysisk gyro-sänkning state
   let holdingPortal = false;
   let capturePct = 0; // 0..100
   let beamHandle = null;
   let hapticCooldown = 0;
   let fallbackPtr = { x: null, y: null };
   let captureBase = { yaw: 0, pitch: 4 };
-  let driftAnchor = { dyaw: 12, dpitch: 4, nextT: 0 };
+  let beamPos = { nx: 0.5, ny: 0.44, vx: 0, vy: 0 };
+  let beamPull = { ax: 0.24, ay: -0.16, nextT: 0 };
+  let beamSteer = { x: 0, y: 0 };
+  let fallbackBeamSteer = { x: 0, y: 0 };
+  let lastInReticle = true;
 
   // Steg 2: GYRO_DRAG_TO_SWISH
   let lockPitch = 0;
@@ -210,16 +230,19 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     if (downArrowEl) downArrowEl.hidden = true;
     portal.classList.remove('ready', 'holding', 'locked-aim', 'locked-beam', 'captured', 'breaching');
     portalTxt.textContent = sensors.hasGyro
-      ? 'Håll inne på portalen & följ anden i siktet!'
-      : 'Håll inne & styr siktet med tummen mot anden!';
+      ? 'Håll inne på portalen & balansera anden i cirkeln!'
+      : 'Håll inne & styr anden till cirkelns mitt!';
     setArcProgress(0);
-    captureBase = { yaw: sensors.yaw, pitch: clamp(sensors.pitch + 2, -12, 16) };
-    driftAnchor = { dyaw: (Math.random() < 0.5 ? -1 : 1) * 14, dpitch: rand(-6, 8), nextT: sp.t + 1.2 };
-    sp.yaw = (captureBase.yaw + driftAnchor.dyaw + 360) % 360;
-    sp.pitch = clamp(captureBase.pitch + driftAnchor.dpitch, -20, 24);
+    captureBase = { yaw: sensors.yaw, pitch: sensors.pitch };
+    beamPos = { nx: 0.5, ny: 0.44, vx: 0, vy: 0 };
+    const ang = rand(0, Math.PI * 2);
+    beamPull = { ax: Math.cos(ang) * 0.24, ay: Math.sin(ang) * 0.18, nextT: sp.t + 1.3 };
+    beamSteer = { x: 0, y: 0 };
+    fallbackBeamSteer = { x: 0, y: 0 };
+    lastInReticle = true;
     spirit.setMood('dizzy');
     spirit.react('dizzy');
-    hud.querySelector('.hc').textContent = 'Fånga i siktet! 🎯';
+    hud.querySelector('.hc').textContent = 'Balansera i cirkeln! 🎯';
   }
 
   function enterGyroDragToSwish() {
@@ -232,8 +255,8 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     dragPtrStartY = null;
     lockPitch = sensors.pitch;
     lockBeta = rawBeta;
-    const p = project(sp.yaw, sp.pitch);
-    lockScreen = { x: clamp(p.x, 48, cv.w - 48), y: clamp(p.y, 84, cv.h * 0.56) };
+    const clamped = clampBeamScreenPos(beamPos.nx, beamPos.ny);
+    lockScreen = { x: clamped.nx * cv.w, y: clamped.ny * cv.h };
 
     beamHandle?.stop?.();
     beamHandle = null;
@@ -282,9 +305,9 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
 
   const steerFallbackByDelta = (dx, dy) => {
     if (sensors.hasGyro) return;
-    const degPerPx = 78 / Math.max(320, cv.w);
-    sensors._targetYaw = (sensors._targetYaw + dx * degPerPx + 360) % 360;
-    sensors._targetPitch = clamp(sensors._targetPitch - dy * degPerPx * 0.72, -35, 35);
+    const scale = 1 / Math.max(120, Math.min(cv.w, cv.h) * 0.42);
+    fallbackBeamSteer.x = clamp(fallbackBeamSteer.x + dx * scale, -1.2, 1.2);
+    fallbackBeamSteer.y = clamp(fallbackBeamSteer.y + dy * scale, -1.2, 1.2);
   };
 
   // Portal-interaktion: håll inne i CAPTURE_BEAM, dra neråt som snäll fallback i GYRO_DRAG_TO_SWISH
@@ -675,77 +698,95 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       const dist = Math.min(rr - 4, 8 + Math.abs(radarSmoothedDx) / 180 * (rr - 10));
       g.fillStyle = '#7dffb0'; g.beginPath(); g.arc(rx + Math.cos(ang) * dist, ry + Math.sin(ang) * dist, 5, 0, 7); g.fill();
     } else if (phase === 'CAPTURE_BEAM') {
-      if (sp.t >= driftAnchor.nextT) {
-        driftAnchor.dyaw = rand(-28, 28);
-        driftAnchor.dpitch = rand(-14, 14);
-        driftAnchor.nextT = sp.t + rand(0.95, 1.7);
+      if (sp.t >= beamPull.nextT) {
+        const ang = rand(0, Math.PI * 2);
+        beamPull = { ax: Math.cos(ang) * 0.25, ay: Math.sin(ang) * 0.19, nextT: sp.t + rand(1.15, 1.85) };
       }
-      const waveYaw = Math.sin(sp.t * 1.9) * 14 + Math.sin(sp.t * 4.3) * 6;
-      const wavePitch = Math.cos(sp.t * 2.2) * 6 + Math.sin(sp.t * 3.7) * 3;
-      const goalYaw = (captureBase.yaw + clamp(driftAnchor.dyaw * 0.6 + waveYaw, -28, 28) + 360) % 360;
-      const goalPitch = clamp(captureBase.pitch + clamp(driftAnchor.dpitch * 0.6 + wavePitch, -14, 14), -24, 26);
+      const rawYawDiff = wrapDeltaYaw(shortestAngleDiff(captureBase.yaw, sensors.yaw));
+      const rawPitchDiff = sensors.pitch - captureBase.pitch;
+      const gx = gyroSteerWithDeadzone(rawYawDiff, 2.5, 22);
+      const gy = -gyroSteerWithDeadzone(rawPitchDiff, 2.5, 18);
+      beamSteer.x += (gx - beamSteer.x) * Math.min(1, dt * 6);
+      beamSteer.y += (gy - beamSteer.y) * Math.min(1, dt * 6);
+      fallbackBeamSteer.x *= Math.exp(-dt * 3.5);
+      fallbackBeamSteer.y *= Math.exp(-dt * 3.5);
 
-      const dYaw = shortestAngleDiff(sp.yaw, goalYaw);
-      sp.yaw = (sp.yaw + dYaw * Math.min(1, dt * 2.4) + 360) % 360;
-      sp.pitch += (goalPitch - sp.pitch) * Math.min(1, dt * 2.4);
+      if (holdingPortal) {
+        const pullX = beamPull.ax + Math.sin(sp.t * 2.1) * 0.12;
+        const pullY = beamPull.ay + Math.cos(sp.t * 2.4) * 0.09;
+        const parryX = (beamSteer.x + fallbackBeamSteer.x) * 0.65;
+        const parryY = (beamSteer.y + fallbackBeamSteer.y) * 0.55;
+        const fx = pullX - parryX + (0.5 - beamPos.nx) * 0.42;
+        const fy = pullY - parryY + (0.44 - beamPos.ny) * 0.42;
+        beamPos.vx = (beamPos.vx + fx * dt) * Math.exp(-dt * 4.2);
+        beamPos.vy = (beamPos.vy + fy * dt) * Math.exp(-dt * 4.2);
+        beamPos.nx += beamPos.vx * dt;
+        beamPos.ny += beamPos.vy * dt;
+      } else {
+        const idleNx = 0.5 + Math.sin(sp.t * 1.4) * 0.14;
+        const idleNy = 0.42 + Math.cos(sp.t * 1.7) * 0.09;
+        beamPos.nx += (idleNx - beamPos.nx) * Math.min(1, dt * 2.2);
+        beamPos.ny += (idleNy - beamPos.ny) * Math.min(1, dt * 2.2);
+        beamPos.vx *= Math.exp(-dt * 6);
+        beamPos.vy *= Math.exp(-dt * 6);
+      }
 
-      const p = project(sp.yaw, sp.pitch);
-      lastArrowSide = stepArrowHysteresis(p.dx, lastArrowSide);
+      const clamped = clampBeamScreenPos(beamPos.nx, beamPos.ny);
+      if (clamped.nx !== beamPos.nx) beamPos.vx = 0;
+      if (clamped.ny !== beamPos.ny) beamPos.vy = 0;
+      beamPos.nx = clamped.nx;
+      beamPos.ny = clamped.ny;
+
+      const px = beamPos.nx * w;
+      const py = beamPos.ny * h;
       const reticleX = w * 0.5;
       const reticleY = h * 0.44;
       const reticleR = Math.min(w, h) * 0.19;
-      const inReticle = Math.hypot(p.x - reticleX, p.y - reticleY) <= reticleR * 1.12;
-      const onScreen = p.x > -30 && p.x < w + 30 && p.y > -30 && p.y < h + 30 && Math.abs(p.dx) < 95;
+      const inReticle = Math.hypot(px - reticleX, py - reticleY) <= reticleR * 1.08;
+      lastInReticle = inReticle;
       const pc = portalCenter();
 
       drawCaptureReticle(g, reticleX, reticleY, reticleR, holdingPortal, inReticle, capturePct / 100);
 
       if (holdingPortal && inReticle) {
-        capturePct = Math.min(100, capturePct + dt * 36); // ~2,8 s till 100 %
+        capturePct = Math.min(100, capturePct + dt * 33.4); // ~3,0 s till 100 %
         beamHandle?.update?.(capturePct / 100);
         portal.classList.add('locked-aim');
-        portalTxt.textContent = `Låser strålen… ${Math.round(capturePct)}% 💚`;
+        portalTxt.textContent = `Balansera i cirkeln… ${Math.round(capturePct)}% 💚`;
         spirit.setMood('struggle');
         if (hapticCooldown <= 0) {
           navigator.vibrate?.(12);
-          hapticCooldown = 0.35;
+          hapticCooldown = 0.38;
         }
-        drawTether(g, pc.x, pc.y - 12, p.x, p.y, capturePct / 100, true);
-        if (Math.random() < dt * 18) parts.burst(p.x, p.y, 2, { min: 15, max: 70, size: 3, colors: ['#3fd783', '#ffd27a', '#fff'] });
+        drawTether(g, pc.x, pc.y - 12, px, py, capturePct / 100, true);
+        if (Math.random() < dt * 16) parts.burst(px, py, 2, { min: 15, max: 70, size: 3, colors: ['#3fd783', '#ffd27a', '#fff'] });
         if (capturePct >= 100) enterGyroDragToSwish();
       } else {
-        capturePct = Math.max(0, capturePct - dt * 10);
+        capturePct = Math.max(0, capturePct - dt * 8); // mjuk minskning (~8 %/s), aldrig hård reset
         portal.classList.remove('locked-aim');
         spirit.setMood('dizzy');
         if (holdingPortal) {
           beamHandle?.update?.(0.15);
-          const aimX = clamp(p.x, 12, w - 12);
-          const aimY = clamp(p.y, 40, h * 0.72);
-          drawTether(g, pc.x, pc.y - 12, aimX, aimY, capturePct / 100, false);
+          drawTether(g, pc.x, pc.y - 12, px, py, capturePct / 100, false);
           portalTxt.textContent = sensors.hasGyro
-            ? 'Sikta mot anden i ringen med mobilen! 🎯'
-            : 'Styr siktet med tummen mot anden! 🎯';
+            ? 'Luta mobilen mjukt — håll kvar anden i cirkeln! 🎯'
+            : 'Dra försiktigt för att hålla anden i cirkeln! 🎯';
         } else {
           portalTxt.textContent = sensors.hasGyro
-            ? 'Håll inne på portalen & följ anden i siktet!'
-            : 'Håll inne & styr siktet med tummen mot anden!';
+            ? 'Håll inne på portalen & balansera anden i cirkeln!'
+            : 'Håll inne & styr anden till cirkelns mitt!';
         }
       }
 
       setArcProgress(capturePct / 100);
-      if (onScreen) {
-        spirit.set25D({
-          x: p.x,
-          y: p.y + Math.sin(sp.t * 4.5) * 4,
-          scale: holdingPortal && inReticle ? 1.06 + Math.sin(sp.t * 18) * 0.04 : 1.0,
-          alpha: 1,
-          visible: true,
-          trail: true,
-        });
-      } else {
-        spirit.set25D({ x: p.x, y: p.y, visible: false, trail: false });
-        drawOffscreenArrow(g, w, h, p, lastArrowSide);
-      }
+      spirit.set25D({
+        x: px,
+        y: py + Math.sin(sp.t * 4.5) * 4,
+        scale: holdingPortal && inReticle ? 1.06 + Math.sin(sp.t * 18) * 0.04 : 1.0,
+        alpha: 1,
+        visible: true,
+        trail: true,
+      });
     } else if (phase === 'GYRO_DRAG_TO_SWISH') {
       const pc = portalCenter();
       const gyroProg = computeGyroDragProgress(lockPitch, sensors.pitch, 25, lockBeta, rawBeta);
@@ -822,6 +863,11 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
         hits,
         yaw: sp.yaw,
         pitch: sp.pitch,
+        nx: beamPos.nx,
+        ny: beamPos.ny,
+        x: beamPos.nx * cv.w,
+        y: beamPos.ny * cv.h,
+        inReticle: lastInReticle,
         capturePct,
         dragProgress,
         breachT,
@@ -837,8 +883,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       holdingPortal = hold;
       if (hold && phase === 'CAPTURE_BEAM') {
         captureBase = { yaw: sensors.yaw, pitch: sensors.pitch };
-        sp.yaw = sensors.yaw;
-        sp.pitch = sensors.pitch;
+        beamPos = { nx: 0.5, ny: 0.44, vx: 0, vy: 0 };
       }
     },
     dragDownForTest(progress = 1) {

@@ -41,21 +41,6 @@ export class AudioDirector {
       this.sfxGain = c.createGain();
       this.sfxGain.gain.value = 0.85;
       this.sfxGain.connect(this.master);
-      // Lätt DynamicsCompressorNode + varm röstkanal så Pixie-rösten alltid hörs över musiken på mobil
-      if (typeof c.createDynamicsCompressor === 'function') {
-        this.voiceComp = c.createDynamicsCompressor();
-        this.voiceComp.threshold.value = -16;
-        this.voiceComp.knee.value = 12;
-        this.voiceComp.ratio.value = 4;
-        this.voiceComp.attack.value = 0.004;
-        this.voiceComp.release.value = 0.14;
-      } else {
-        this.voiceComp = c.createGain();
-      }
-      this.voiceGain = c.createGain();
-      this.voiceGain.gain.value = 0.68;
-      this.voiceComp.connect(this.voiceGain);
-      this.voiceGain.connect(this.master);
       // Calm-spåret går via ett lågpassfilter (Spotify-appen styr det via setSag)
       this.calmFilter = c.createBiquadFilter();
       this.calmFilter.type = 'lowpass';
@@ -221,9 +206,7 @@ export class AudioDirector {
 
   _syncMusicBusGain(rampSecs = 0.25) {
     if (!this.ctx) return;
-    const base = this.puzzleDucked ? 0.7 : 1.0;
-    const mult = this.voiceDucked ? 0.34 : 1.0; // -9.4 dB vid ande-röst
-    const target = base * mult;
+    const target = this.puzzleDucked ? 0.7 : 1.0;
     if (this.musicBus) {
       const now = this.ctx.currentTime;
       this.musicBus.gain.cancelScheduledValues(now);
@@ -242,148 +225,80 @@ export class AudioDirector {
     this._syncMusicBusGain(0.5);
   }
 
-  /** iOS-säker mjuk dämpning av bakgrundsmusiken (~-9.4 dB) under andens röstklipp. */
-  duckForVoice(durationMs = 1100) {
-    if (!this.ctx) return;
-    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    this.voiceDucked = true;
-    this._syncMusicBusGain(0.05);
-    clearTimeout(this._voiceDuckTimer);
-    this._voiceDuckTimer = setTimeout(() => {
-      this.voiceDucked = false;
-      this._syncMusicBusGain(0.28);
-    }, Math.max(250, durationMs));
+  /** Bakåtkompatibel no-op: ingen aggressiv ducking-pumpning så bakgrundsmusiken flyter jämnt. */
+  duckForVoice() {
+    this.voiceDucked = false;
   }
 
-  /** Varm, dubbelformant-filtrerad Pixie-/Nisse-röst i Web Audio (100 % iOS-säker). */
-  _pixieSyllable(t, f0, f1, dur, vol = 0.62, formant = 1550, vib = 0) {
+  /** Ren, mjuk musikalisk ton (celesta / klockspel / marimba) med mjuk attack & decay. */
+  _bellNote(t, freq, dur, vol = 0.16, { wave = 'sine', overtone = 0.32, attack = 0.008, slideTo = null } = {}) {
     const c = this.ctx;
-    const dest = this.voiceComp || this.sfxGain;
-
-    // Dubbla detunade oscillatorer + mjuk överton för rik mobilhörbarhet
-    const osc1 = c.createOscillator();
-    osc1.type = 'sawtooth';
-    osc1.frequency.setValueAtTime(f0, t);
-    osc1.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
-
-    const osc2 = c.createOscillator();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(f0 * 1.008, t);
-    osc2.frequency.exponentialRampToValueAtTime(Math.max(80, f1 * 1.008), t + dur);
-
-    const sub = c.createOscillator();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(f0 * 1.98, t);
-    sub.frequency.exponentialRampToValueAtTime(Math.max(120, f1 * 1.98), t + dur);
-
-    if (vib > 0) {
-      const lfo = c.createOscillator();
-      const lg = c.createGain();
-      lfo.frequency.value = vib;
-      lg.gain.value = f0 * 0.085;
-      lfo.connect(lg);
-      lg.connect(osc1.frequency);
-      lg.connect(osc2.frequency);
-      lfo.start(t);
-      lfo.stop(t + dur + 0.05);
-    }
-
-    // Två parallella röstformant-bandpassfilter + mild varm kropp
-    const bp1 = c.createBiquadFilter();
-    bp1.type = 'bandpass';
-    bp1.frequency.setValueAtTime(formant * 0.72, t);
-    bp1.frequency.exponentialRampToValueAtTime(Math.max(380, formant * 0.86), t + dur);
-    bp1.Q.value = 2.0;
-
-    const bp2 = c.createBiquadFilter();
-    bp2.type = 'bandpass';
-    bp2.frequency.setValueAtTime(formant * 1.48, t);
-    bp2.frequency.exponentialRampToValueAtTime(Math.max(600, formant * 1.72), t + dur);
-    bp2.Q.value = 2.3;
-
-    const body = c.createBiquadFilter();
-    body.type = 'lowpass';
-    body.frequency.value = 980;
-    const bodyGain = c.createGain();
-    bodyGain.gain.value = 0.28;
-
+    const dest = this.sfxGain;
+    const o = c.createOscillator();
     const g = c.createGain();
+    o.type = wave;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + dur);
+
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.24));
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(attack, dur * 0.3));
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.04);
 
-    osc1.connect(bp1);
-    osc2.connect(bp1);
-    osc1.connect(bp2);
-    osc2.connect(bp2);
-    sub.connect(bp2);
-    osc2.connect(body).connect(bodyGain).connect(g);
-    bp1.connect(g);
-    bp2.connect(g);
-    g.connect(dest);
-
-    osc1.start(t);
-    osc2.start(t);
-    sub.start(t);
-    osc1.stop(t + dur + 0.05);
-    osc2.stop(t + dur + 0.05);
-    sub.stop(t + dur + 0.05);
+    if (overtone > 0) {
+      const o2 = c.createOscillator();
+      const g2 = c.createGain();
+      o2.type = 'triangle';
+      o2.frequency.setValueAtTime(freq * 2, t);
+      if (slideTo) o2.frequency.exponentialRampToValueAtTime(Math.max(80, slideTo * 2), t + dur);
+      g2.gain.setValueAtTime(0.0001, t);
+      g2.gain.linearRampToValueAtTime(vol * overtone, t + Math.min(attack, dur * 0.3));
+      g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.72);
+      o2.connect(g2).connect(dest);
+      o2.start(t);
+      o2.stop(t + dur + 0.04);
+    }
   }
 
+  /** Rena, varma musikaliska tecknad-film-/juleffekter (0 formantsyntes, 0 skrap). */
   playSpiritVoice(type = 'talk', opts = {}) {
     if (!this.ctx || this.muted) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    const dest = this.voiceComp || this.sfxGain;
-    if (!opts.noDuck) {
-      this.duckForVoice(opts.duckMs || (type === 'dizzy' ? 1250 : 1100));
-    }
     const t = this.ctx.currentTime + (opts.delay || 0);
     if (type === 'laugh') {
-      // Glatt, studsande 4-stavigt "hi-hi-hi-hiii!"-skratt (även Instagram Runda 1 / Granen)
-      const notes = [[680, 940, 0.09], [770, 1080, 0.09], [860, 1220, 0.10], [980, 1420, 0.22]];
-      let off = 0;
-      notes.forEach(([f0, f1, d], idx) => {
-        this._pixieSyllable(t + off, f0, f1, d, 0.66, 1750 + idx * 140, 14);
-        off += d + 0.028;
+      // Lekfull, studsig 3-tons dur-triol i celesta/pizzicato
+      [84, 88, 91].forEach((m, i) => {
+        this._bellNote(t + i * 0.085, N(m), 0.22, 0.16, { wave: 'triangle', overtone: 0.28 });
       });
-      this._tone('sine', 1860, 2480, t + off - 0.05, 0.22, 0.2, dest);
     } else if (type === 'hot') {
-      // Roligt, hetsigt 3-stavigt "oij-oij-aaj!" med sprakande brus-puff (Instagram Runda 2 / Öppna spisen)
-      const notes = [[580, 1060, 0.11], [660, 1180, 0.11], [940, 1480, 0.21]];
-      let off = 0;
-      notes.forEach(([f0, f1, d], idx) => {
-        this._pixieSyllable(t + off, f0, f1, d, 0.68, 1620 + idx * 180, 16);
-        off += d + 0.03;
-      });
-      this._noise(t + 0.04, 0.28, 0.3, 2400, dest);
+      // Kort, mjukt varmt pop/gnistljud (marimba + ljus klockton)
+      this._bellNote(t, N(72), 0.16, 0.15, { wave: 'triangle', overtone: 0.18, slideTo: N(79) });
+      this._bellNote(t + 0.06, N(88), 0.22, 0.12, { wave: 'sine', overtone: 0.35 });
     } else if (type === 'shiver') {
-      // Tydligt huttrande "brrr-brrr-brrr!" med snabb 18–22 Hz tremolo/pitch-skakning
-      for (let i = 0; i < 3; i++) {
-        this._pixieSyllable(t + i * 0.16, 480 + i * 25, 430 + i * 20, 0.13, 0.62, 1380, 20);
-      }
-      this._noise(t, 0.42, 0.16, 3600, dest);
+      // 3 lätta, krispiga höga iskristall-klocktoner
+      [96, 98, 100].forEach((m, i) => {
+        this._bellNote(t + i * 0.095, N(m), 0.26, 0.11, { wave: 'sine', overtone: 0.4 });
+      });
     } else if (type === 'shock' || type === 'hit') {
-      // Snärtigt komiskt "oij!" / "aj!"-pip med uppåtgående pitch-ryck
-      this._pixieSyllable(t, 640, 1380, 0.15, 0.72, 1950, 18);
-      this._pixieSyllable(t + 0.1, 980, 720, 0.11, 0.52, 1650, 0);
+      // Snärtigt, tydligt tecknat boing/gnist-pling
+      this._bellNote(t, N(74), 0.18, 0.18, { wave: 'sine', overtone: 0.22, slideTo: N(89) });
+      this._bellNote(t + 0.06, N(91), 0.24, 0.14, { wave: 'triangle', overtone: 0.35 });
     } else if (type === 'dizzy') {
-      // Yrt, svajande "whoooa..."
-      this._pixieSyllable(t, 920, 520, 0.52, 0.64, 1520, 9);
-      this._pixieSyllable(t + 0.18, 740, 460, 0.38, 0.48, 1380, 11);
+      // Mjukt, lekfullt svajande harpa-/speldose-glissando
+      [88, 84, 86, 81, 79].forEach((m, i) => {
+        this._bellNote(t + i * 0.08, N(m), 0.28, 0.13, { wave: 'sine', overtone: 0.3 });
+      });
     } else if (type === 'escape') {
-      // Kaxigt stigande svish-skratt när anden pilar iväg
-      this._pixieSyllable(t, 620, 1120, 0.1, 0.64, 1750, 12);
-      this._pixieSyllable(t + 0.1, 820, 1640, 0.25, 0.68, 2100, 16);
-      this._noise(t + 0.08, 0.24, 0.26, 2800, dest);
+      // Snabbt, magiskt uppåtgående stjärnstoft-svep
+      [79, 83, 86, 91, 95].forEach((m, i) => {
+        this._bellNote(t + i * 0.05, N(m), 0.24, 0.14, { wave: 'sine', overtone: 0.38 });
+      });
     } else {
-      // 'talk': melodiösa Pixie-stavelser
-      const count = opts.syllables || 4;
-      const base = [640, 760, 700, 860, 780];
-      for (let i = 0; i < count; i++) {
-        const f0 = base[i % base.length] + ((Math.random() - 0.5) * 90);
-        const f1 = f0 * (i === count - 1 ? 1.24 : 1.08);
-        this._pixieSyllable(t + i * 0.08, f0, f1, 0.07, 0.6, 1600 + (i % 3) * 180, 10);
-      }
+      // 'talk': diskret, mjuk 2-tons klockspels-pop när en pratbubbla dyker upp
+      this._bellNote(t, N(79), 0.14, 0.1, { wave: 'sine', overtone: 0.22 });
+      this._bellNote(t + 0.065, N(84), 0.18, 0.11, { wave: 'sine', overtone: 0.25 });
     }
   }
 
