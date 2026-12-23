@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 17:03 CET
+- **Senast uppdaterad:** 2026-12-23 17:37 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commits (ORDER #012):** Etapp A (`80bcf6b`) — 3D-ande i Three.js (`jul/spirit3d.js` + fallback), AR-fångstportal (`CAPTURE_BEAM -> SWISH_PULL`), Narnia temaord (`Lycka / Glädje / Kärlek`) & framåtswishande minnen; Etapp B (denna commit) — Spotify A→B 3D-vinyllabyrint, interaktivt Instagram Live-flöde, Candy Crush 6 frysta isrutor (14 drag) & 3D-lyxfinish på Swish-kassaskåpet.
+- **Senaste commit:** `22c66e0` — ORDER #013: 2.5D Pixar-ande + gyro-stråle, Narnia-temaord, Instagram-gåtor, fasta Candy-isblock & 1-lagers Swish
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #012 (Etapp A + B) implementerad och verifierad (`node --check`, JSON-validering, `verify-candy.mjs`, `verify-swish.mjs`, `verify-apps.mjs` 6/6 OK).
-- **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/jul/?to=simon
+- **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
+- **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #012 (Etapp A + B: Three.js 3D-ande + AR-fångst, Narnia-temaord/framåtswish, Spotify A→B, interaktiv Instagram, 6 frysta Candy-isrutor & 3D Swish-valv)
+- **Senaste hanterade order:** ORDER #013 (2.5D Pixar-ande + gyro-fångststråle, renare Narnia, klurigare Instagram, fasta 2x2 Candy-isblock & 1-lagers Swish — 22c66e0)
 
 ## Fas-checklista (enligt SPEC.md)
 
