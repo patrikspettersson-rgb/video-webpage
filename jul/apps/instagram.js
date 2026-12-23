@@ -16,6 +16,8 @@ export const IG_ROUNDS = [
     id: 0,
     hitsNeeded: 1,
     anchor: { x: 0.26, y: 0.44 },
+    soundType: 'laugh',
+    soundHint: '🔊 fnittrar prasslande…',
     spiritChat: ['@swish_anden', 'Här luktar det barr och allt som prasslar ligger runt mina fötter 🎁'],
     clueChat: ['@tomten', 'Ledtråd: Leta där stjärnan lyser allra högst upp!'],
     options: [
@@ -28,6 +30,8 @@ export const IG_ROUNDS = [
     id: 1,
     hitsNeeded: 1,
     anchor: { x: 0.52, y: 0.48 },
+    soundType: 'hot',
+    soundHint: '🔊 flämtar: oij vad hett!',
     spiritChat: ['@swish_anden', 'Puh, det sprakar hett under tomteluvan — snart smälter ju glittret!'],
     clueChat: ['@julmor', 'Ledtråd: Precis där tomten torkar sina blöta stövlar!'],
     options: [
@@ -40,6 +44,8 @@ export const IG_ROUNDS = [
     id: 2,
     hitsNeeded: 2,
     anchor: { x: 0.74, y: 0.36 },
+    soundType: 'shiver',
+    soundHint: '🔊 huttrar: brrr!',
     spiritChat: ['@swish_anden', 'Frosten ritar silverblommor bredvid mig och månen kikar rakt in!'],
     clueChat: ['@tomten', 'Ledtråd: Sikta där snöflingorna knackar utifrån!'],
     options: [
@@ -97,7 +103,7 @@ function buildRoundEntities(roundIdx) {
 
 export function mount(ctx) {
   let stageEl = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
-  let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, repliesEl = null, bannerEl = null;
+  let viewersEl = null, sendFill = null, hudRightEl = null, chatEl = null, repliesEl = null, listenBtn = null, bannerEl = null;
   let actorNodes = [], chatKey = '', replyKey = '', layoutId = 0, builtLayoutId = -1;
   let errBox = null;
 
@@ -160,7 +166,9 @@ export function mount(ctx) {
           help: Boolean(help),
           spiritMood: 'laugh',
           spiritMoodT: 0,
-          chat: [r0.spiritChat, r0.clueChat],
+          voiceWaveT: 1.25,
+          lastVoiceType: r0.soundType,
+          chat: [[r0.spiritChat[0], r0.spiritChat[1], r0.soundHint], r0.clueChat],
           viewers: 1240,
           hearts: [],
           glitter: [],
@@ -177,10 +185,23 @@ export function mount(ctx) {
             s.total += 6;
             return s;
           }
+          if (a.type === 'listen' && s.status === 'play') {
+            const rd = IG_ROUNDS[s.round];
+            if (rd) {
+              ctx.audio.unlock?.();
+              ctx.audio.playSpiritVoice?.(rd.soundType);
+              s.lastVoiceType = rd.soundType;
+              s.voiceWaveT = 1.25;
+              s.spiritMood = rd.soundType === 'shiver' ? 'shiver' : 'laugh';
+              s.spiritMoodT = 0.9;
+            }
+            return s;
+          }
           if (a.type === 'tick') {
             const dt = Math.min(0.05, a.dt || 0.016);
             s.t += dt;
             if (s.spiritMoodT > 0) s.spiritMoodT = Math.max(0, s.spiritMoodT - dt);
+            if (s.voiceWaveT > 0) s.voiceWaveT = Math.max(0, s.voiceWaveT - dt);
             s.time -= dt;
             for (const e of [s.real, ...s.clones]) {
               const spd = s.phase === 'SHOOT' && e.real ? 1.1 : 0.7;
@@ -207,6 +228,7 @@ export function mount(ctx) {
             }
           }
           if (a.type === 'reply' && s.status === 'play' && s.phase === 'CLUE') {
+            ctx.audio.unlock?.();
             const rd = IG_ROUNDS[s.round];
             const opt = rd?.options.find((o) => o.id === a.optionId);
             if (!opt) return s;
@@ -214,7 +236,6 @@ export function mount(ctx) {
             while (s.chat.length > 3) s.chat.shift();
             ctx.audio.sfx('chat');
             if (opt.correct) {
-              // Rätt svar: hjärtregn + chockad ande hoppar fram helt avslöjad!
               s.phase = 'SHOOT';
               s.roundHits = 0;
               s.spiritMood = 'shock';
@@ -226,7 +247,6 @@ export function mount(ctx) {
               }
               s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: 'AVSLÖJAD! SKJUT! 🎯', combo: true });
             } else {
-              // Fel svar: lekfull chattkommentar + +12 % sändningsmätare, aldrig fryst skärm
               s.pen += 12;
               ctx.audio.sfx('hurt');
               s.chat.push(WRONG_CHAT[(Math.random() * WRONG_CHAT.length) | 0]);
@@ -235,6 +255,7 @@ export function mount(ctx) {
             }
           }
           if (a.type === 'tapActor' && s.status === 'play') {
+            ctx.audio.unlock?.();
             ctx.audio.sfx('dart');
             if (s.phase !== 'SHOOT') {
               s.fx.push({ x: 0.5, y: 0.44, t: 0, txt: 'Svara i chatten först! 💬' });
@@ -257,7 +278,6 @@ export function mount(ctx) {
                 s.status = 'win';
                 ctx.audio.sfx('chime', 3);
               } else if (s.roundHits >= rd.hitsNeeded) {
-                // Nästa avslöjande-runda!
                 s.round = Math.min(IG_ROUNDS.length - 1, s.round + 1);
                 s.phase = 'CLUE';
                 s.roundHits = 0;
@@ -265,10 +285,12 @@ export function mount(ctx) {
                 s.layoutId = layoutId;
                 Object.assign(s, buildRoundEntities(s.round));
                 const nextRd = IG_ROUNDS[s.round];
-                s.chat.push(nextRd.spiritChat, nextRd.clueChat);
+                s.voiceWaveT = 1.25;
+                s.lastVoiceType = nextRd.soundType;
+                s.chat.push([nextRd.spiritChat[0], nextRd.spiritChat[1], nextRd.soundHint], nextRd.clueChat);
                 while (s.chat.length > 3) s.chat.shift();
+                ctx.audio.playSpiritVoice?.(nextRd.soundType, { delay: 0.18 });
               } else {
-                // Fler skott kvar i finalrundan — hoppa lite åt sidan
                 s.real.ax = s.real.x < 0.5 ? 0.72 : 0.28;
                 s.real.x = s.real.ax;
               }
@@ -295,21 +317,33 @@ export function mount(ctx) {
         const hud = el('div', 'ig-live', '<span class="live-badge">LIVE</span><span class="viewers">👁 <b class="vw">1 240</b> tittare</span>');
         hudRightEl = el('div', 'ig-hud-right', `⏱ 30.0 s   🎯 0/${TOTAL_HITS}`);
         const send = el('div', 'ig-send', '<div class="lbl" style="color:#fff">AVSLÖJA & KAPA LIVE-SÄNDNINGEN</div><div class="bar"><i></i></div>');
-        bannerEl = el('div', 'ig-phase-banner', 'Runda 1/3 — Läs ledtråden & svara i chatten!');
+        bannerEl = el('div', 'ig-phase-banner', 'Runda 1/3 — Lyssna & svara i chatten!');
         const dockEl = el('div', 'ig-dock');
+        listenBtn = el('button', 'ig-listen-btn', '<span class="ig-listen-wave">🔊<i></i><i></i></span> Lyssna efter anden');
+        listenBtn.type = 'button';
+        listenBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dispatch({ type: 'listen' });
+        });
         repliesEl = el('div', 'ig-replies');
         chatEl = el('div', 'ig-chat ig-chat-interactive');
-        dockEl.append(repliesEl, chatEl);
+        dockEl.append(listenBtn, repliesEl, chatEl);
         stageEl.append(actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, bannerEl, dockEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');
         sendFill = send.querySelector('i');
         view.stageEl = stageEl;
-        view.onRestart = () => { chatKey = ''; replyKey = ''; builtLayoutId = -1; };
+        ctx.audio.playSpiritVoice?.(IG_ROUNDS[0].soundType, { delay: 0.15 });
+        view.onRestart = () => {
+          chatKey = '';
+          replyKey = '';
+          builtLayoutId = -1;
+          ctx.audio.playSpiritVoice?.(IG_ROUNDS[0].soundType, { delay: 0.15 });
+        };
 
         stageEl.addEventListener('pointerdown', (e) => {
-          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-reply')) return;
+          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-reply') || e.target.closest?.('.ig-listen-btn')) return;
           const r = stageEl.getBoundingClientRect();
           const nx = r.width ? (e.clientX - r.left) / r.width : 0.5;
           const ny = r.height ? (e.clientY - r.top) / r.height : 0.5;
@@ -351,9 +385,11 @@ export function mount(ctx) {
           repliesEl.innerHTML = '';
           if (!rd || s.phase !== 'CLUE') {
             repliesEl.hidden = true;
+            if (listenBtn) listenBtn.hidden = true;
             return;
           }
           repliesEl.hidden = false;
+          if (listenBtn) listenBtn.hidden = false;
           for (const opt of rd.options) {
             const btn = el('button', 'ig-reply' + (s.help && opt.correct ? ' help-correct' : ''), opt.label);
             btn.type = 'button';
@@ -392,10 +428,14 @@ export function mount(ctx) {
             }
           }
 
+          if (listenBtn) {
+            listenBtn.classList.toggle('speaking', s.voiceWaveT > 0);
+          }
+
           if (bannerEl) {
             const rdNum = s.round + 1;
             bannerEl.textContent = s.phase === 'CLUE'
-              ? `Runda ${rdNum}/${IG_ROUNDS.length} — Svara i chatten för att avslöja anden!`
+              ? `Runda ${rdNum}/${IG_ROUNDS.length} — Lyssna & svara i chatten för att avslöja anden!`
               : `🎯 Anden avslöjad! Skjut med glöggpilen!`;
             bannerEl.classList.toggle('shoot', s.phase === 'SHOOT');
           }
@@ -413,10 +453,16 @@ export function mount(ctx) {
               s.glitter.map((g) => `<div class="ig-glitter" style="left:${(g.x * 100).toFixed(1)}%;top:${(g.y * 100).toFixed(1)}%;opacity:${(1 - g.t / 0.55).toFixed(2)}"></div>`).join('') +
               s.fx.map((f) => `<div class="ig-fx-item${f.combo ? ' ig-combo' : ''}" style="left:${(f.x * 100).toFixed(1)}%;top:${(f.y * 100 - 8 - f.t * 6).toFixed(1)}%;opacity:${(1 - f.t / 0.85).toFixed(2)}">${f.txt}</div>`).join('');
           }
-          const key = s.chat.map((c) => c[0] + ':' + c[1]).join('|');
+          const waveFlag = s.voiceWaveT > 0 ? '1' : '0';
+          const key = waveFlag + '|' + s.chat.map((c) => c[0] + ':' + c[1] + ':' + (c[2] || '')).join('|');
           if (chatEl && key !== chatKey) {
             chatKey = key;
-            chatEl.innerHTML = s.chat.map(([u, m]) => `<div><b>${u}</b>${m}</div>`).join('');
+            chatEl.innerHTML = s.chat.map(([u, m, sh]) => {
+              const soundSpan = sh
+                ? `<span class="ig-sound-tag${s.voiceWaveT > 0 ? ' active' : ''}">${sh}</span> `
+                : '';
+              return `<div><b>${u}</b>${soundSpan}${m}</div>`;
+            }).join('');
           }
         } catch (err) {
           showErr(stageEl, err);

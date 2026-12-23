@@ -21,6 +21,8 @@ export class AudioDirector {
     this.mode = 'off'; // 'off' | 'calm' | 'chase'
     this.sag = 0; // 0..1 (Spotify: låg = varmt, hög = dämpat/svajigt)
     this.puzzleDucked = false;
+    this.voiceDucked = false;
+    this._voiceDuckTimer = 0;
     this.tracks = {};
   }
 
@@ -37,8 +39,23 @@ export class AudioDirector {
       this.musicBus.gain.value = this.puzzleDucked ? 0.7 : 1.0;
       this.musicBus.connect(this.master);
       this.sfxGain = c.createGain();
-      this.sfxGain.gain.value = 0.8;
+      this.sfxGain.gain.value = 0.85;
       this.sfxGain.connect(this.master);
+      // Lätt DynamicsCompressorNode + varm röstkanal så Pixie-rösten alltid hörs över musiken på mobil
+      if (typeof c.createDynamicsCompressor === 'function') {
+        this.voiceComp = c.createDynamicsCompressor();
+        this.voiceComp.threshold.value = -16;
+        this.voiceComp.knee.value = 12;
+        this.voiceComp.ratio.value = 4;
+        this.voiceComp.attack.value = 0.004;
+        this.voiceComp.release.value = 0.14;
+      } else {
+        this.voiceComp = c.createGain();
+      }
+      this.voiceGain = c.createGain();
+      this.voiceGain.gain.value = 0.68;
+      this.voiceComp.connect(this.voiceGain);
+      this.voiceGain.connect(this.master);
       // Calm-spåret går via ett lågpassfilter (Spotify-appen styr det via setSag)
       this.calmFilter = c.createBiquadFilter();
       this.calmFilter.type = 'lowpass';
@@ -162,11 +179,12 @@ export class AudioDirector {
   // ----- Lager 3: effekter -----
   sfx(name, arg) {
     if (!this.ctx || this.muted) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const fn = this['_fx_' + name];
     if (fn) fn.call(this, this.ctx.currentTime, arg);
   }
 
-  _tone(type, f0, f1, t, len, vol) {
+  _tone(type, f0, f1, t, len, vol, dest = this.sfxGain) {
     const c = this.ctx;
     const o = c.createOscillator();
     const g = c.createGain();
@@ -175,7 +193,7 @@ export class AudioDirector {
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(g).connect(this.sfxGain);
+    o.connect(g).connect(dest);
     o.start(t);
     o.stop(t + len + 0.05);
   }
@@ -200,98 +218,171 @@ export class AudioDirector {
   _fx_klonk(t) { this._tone('square', 180, 90, t, 0.25, 0.35); this._tone('sine', 1100, 700, t, 0.4, 0.14); this._noise(t, 0.06, 0.3, 1200); }
   _fx_zoom(t) { this._noise(t, 0.6, 0.18, 800); this._tone('sawtooth', 200, 900, t, 0.6, 0.08); }
   _fx_lock(t) { this._tone('square', 120, 60, t, 0.35, 0.45); this._tone('sine', N(79), N(79), t + 0.05, 0.6, 0.2); }
+
+  _syncMusicBusGain(rampSecs = 0.25) {
+    if (!this.ctx) return;
+    const base = this.puzzleDucked ? 0.7 : 1.0;
+    const mult = this.voiceDucked ? 0.34 : 1.0; // -9.4 dB vid ande-röst
+    const target = base * mult;
+    if (this.musicBus) {
+      const now = this.ctx.currentTime;
+      this.musicBus.gain.cancelScheduledValues(now);
+      this.musicBus.gain.setValueAtTime(this.musicBus.gain.value, now);
+      this.musicBus.gain.linearRampToValueAtTime(target, now + rampSecs);
+    }
+    for (const k of KEYS) {
+      const t = this.tracks[k];
+      if (t?.a && !t.routed) t.a.volume = this._want(k) ? LEVEL[k] * target : 0;
+    }
+  }
+
   /** Dämpar musiken ~30 % (0.5 s ramp) i tankespelen (Inställningar, Candy Crush, Swish). */
   setPuzzleDucking(active) {
     this.puzzleDucked = Boolean(active);
-    if (!this.ctx || !this.musicBus) return;
-    const now = this.ctx.currentTime;
-    this.musicBus.gain.cancelScheduledValues(now);
-    this.musicBus.gain.setValueAtTime(this.musicBus.gain.value, now);
-    this.musicBus.gain.linearRampToValueAtTime(this.puzzleDucked ? 0.7 : 1.0, now + 0.5);
+    this._syncMusicBusGain(0.5);
   }
 
-  /** Formantfiltrerad Pixie-/Nisse-röst i Web Audio (100 % iOS-säker, ingen speechSynthesis). */
-  _pixieSyllable(t, f0, f1, dur, vol = 0.22, formant = 1800, vib = 0) {
+  /** iOS-säker mjuk dämpning av bakgrundsmusiken (~-9.4 dB) under andens röstklipp. */
+  duckForVoice(durationMs = 1100) {
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    this.voiceDucked = true;
+    this._syncMusicBusGain(0.05);
+    clearTimeout(this._voiceDuckTimer);
+    this._voiceDuckTimer = setTimeout(() => {
+      this.voiceDucked = false;
+      this._syncMusicBusGain(0.28);
+    }, Math.max(250, durationMs));
+  }
+
+  /** Varm, dubbelformant-filtrerad Pixie-/Nisse-röst i Web Audio (100 % iOS-säker). */
+  _pixieSyllable(t, f0, f1, dur, vol = 0.62, formant = 1550, vib = 0) {
     const c = this.ctx;
-    const osc = c.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(f0, t);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
+    const dest = this.voiceComp || this.sfxGain;
+
+    // Dubbla detunade oscillatorer + mjuk överton för rik mobilhörbarhet
+    const osc1 = c.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(f0, t);
+    osc1.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
+
+    const osc2 = c.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(f0 * 1.008, t);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(80, f1 * 1.008), t + dur);
 
     const sub = c.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(f0 * 2.02, t);
-    sub.frequency.exponentialRampToValueAtTime(Math.max(120, f1 * 2.02), t + dur);
+    sub.frequency.setValueAtTime(f0 * 1.98, t);
+    sub.frequency.exponentialRampToValueAtTime(Math.max(120, f1 * 1.98), t + dur);
 
     if (vib > 0) {
       const lfo = c.createOscillator();
       const lg = c.createGain();
       lfo.frequency.value = vib;
-      lg.gain.value = f0 * 0.055;
-      lfo.connect(lg).connect(osc.frequency);
+      lg.gain.value = f0 * 0.085;
+      lfo.connect(lg);
+      lg.connect(osc1.frequency);
+      lg.connect(osc2.frequency);
       lfo.start(t);
-      lfo.stop(t + dur + 0.04);
+      lfo.stop(t + dur + 0.05);
     }
 
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(formant, t);
-    bp.frequency.exponentialRampToValueAtTime(Math.max(400, formant * 1.18), t + dur);
-    bp.Q.value = 3.2;
+    // Två parallella röstformant-bandpassfilter + mild varm kropp
+    const bp1 = c.createBiquadFilter();
+    bp1.type = 'bandpass';
+    bp1.frequency.setValueAtTime(formant * 0.72, t);
+    bp1.frequency.exponentialRampToValueAtTime(Math.max(380, formant * 0.86), t + dur);
+    bp1.Q.value = 2.0;
+
+    const bp2 = c.createBiquadFilter();
+    bp2.type = 'bandpass';
+    bp2.frequency.setValueAtTime(formant * 1.48, t);
+    bp2.frequency.exponentialRampToValueAtTime(Math.max(600, formant * 1.72), t + dur);
+    bp2.Q.value = 2.3;
+
+    const body = c.createBiquadFilter();
+    body.type = 'lowpass';
+    body.frequency.value = 980;
+    const bodyGain = c.createGain();
+    bodyGain.gain.value = 0.28;
 
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.018, dur * 0.25));
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.24));
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
-    osc.connect(bp);
-    sub.connect(bp);
-    bp.connect(g).connect(this.sfxGain);
-    osc.start(t);
+    osc1.connect(bp1);
+    osc2.connect(bp1);
+    osc1.connect(bp2);
+    osc2.connect(bp2);
+    sub.connect(bp2);
+    osc2.connect(body).connect(bodyGain).connect(g);
+    bp1.connect(g);
+    bp2.connect(g);
+    g.connect(dest);
+
+    osc1.start(t);
+    osc2.start(t);
     sub.start(t);
-    osc.stop(t + dur + 0.04);
-    sub.stop(t + dur + 0.04);
+    osc1.stop(t + dur + 0.05);
+    osc2.stop(t + dur + 0.05);
+    sub.stop(t + dur + 0.05);
   }
 
   playSpiritVoice(type = 'talk', opts = {}) {
     if (!this.ctx || this.muted) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const dest = this.voiceComp || this.sfxGain;
+    if (!opts.noDuck) {
+      this.duckForVoice(opts.duckMs || (type === 'dizzy' ? 1250 : 1100));
+    }
     const t = this.ctx.currentTime + (opts.delay || 0);
     if (type === 'laugh') {
-      // Studsande 4-stavigt "hi-hi-hiii!"-skratt + kort magiskt glitter-eko
-      const notes = [[680, 920, 0.085], [760, 1040, 0.085], [840, 1180, 0.095], [960, 1340, 0.19]];
+      // Glatt, studsande 4-stavigt "hi-hi-hi-hiii!"-skratt (även Instagram Runda 1 / Granen)
+      const notes = [[680, 940, 0.09], [770, 1080, 0.09], [860, 1220, 0.10], [980, 1420, 0.22]];
       let off = 0;
       notes.forEach(([f0, f1, d], idx) => {
-        this._pixieSyllable(t + off, f0, f1, d, 0.26, 2100 + idx * 140, 14);
-        off += d + 0.025;
+        this._pixieSyllable(t + off, f0, f1, d, 0.66, 1750 + idx * 140, 14);
+        off += d + 0.028;
       });
-      this._tone('sine', 1860, 2480, t + off - 0.06, 0.22, 0.07);
+      this._tone('sine', 1860, 2480, t + off - 0.05, 0.22, 0.2, dest);
+    } else if (type === 'hot') {
+      // Roligt, hetsigt 3-stavigt "oij-oij-aaj!" med sprakande brus-puff (Instagram Runda 2 / Öppna spisen)
+      const notes = [[580, 1060, 0.11], [660, 1180, 0.11], [940, 1480, 0.21]];
+      let off = 0;
+      notes.forEach(([f0, f1, d], idx) => {
+        this._pixieSyllable(t + off, f0, f1, d, 0.68, 1620 + idx * 180, 16);
+        off += d + 0.03;
+      });
+      this._noise(t + 0.04, 0.28, 0.3, 2400, dest);
+    } else if (type === 'shiver') {
+      // Tydligt huttrande "brrr-brrr-brrr!" med snabb 18–22 Hz tremolo/pitch-skakning
+      for (let i = 0; i < 3; i++) {
+        this._pixieSyllable(t + i * 0.16, 480 + i * 25, 430 + i * 20, 0.13, 0.62, 1380, 20);
+      }
+      this._noise(t, 0.42, 0.16, 3600, dest);
     } else if (type === 'shock' || type === 'hit') {
       // Snärtigt komiskt "oij!" / "aj!"-pip med uppåtgående pitch-ryck
-      this._pixieSyllable(t, 640, 1380, 0.13, 0.3, 2400, 18);
-      this._pixieSyllable(t + 0.08, 980, 720, 0.09, 0.16, 1950, 0);
-    } else if (type === 'shiver') {
-      // Dallrande "brrr!"-ljud med snabb pitch-modulering i isskölden
-      for (let i = 0; i < 6; i++) {
-        this._pixieSyllable(t + i * 0.048, 520 + (i % 2) * 110, 480 + (i % 2) * 90, 0.045, 0.2, 1650, 28);
-      }
+      this._pixieSyllable(t, 640, 1380, 0.15, 0.72, 1950, 18);
+      this._pixieSyllable(t + 0.1, 980, 720, 0.11, 0.52, 1650, 0);
     } else if (type === 'dizzy') {
-      // Yrt, svajande "whoooa..." i kassaskåpet
-      this._pixieSyllable(t, 920, 540, 0.48, 0.24, 1700, 9);
-      this._pixieSyllable(t + 0.16, 740, 480, 0.36, 0.14, 1500, 11);
+      // Yrt, svajande "whoooa..."
+      this._pixieSyllable(t, 920, 520, 0.52, 0.64, 1520, 9);
+      this._pixieSyllable(t + 0.18, 740, 460, 0.38, 0.48, 1380, 11);
     } else if (type === 'escape') {
       // Kaxigt stigande svish-skratt när anden pilar iväg
-      this._pixieSyllable(t, 620, 1120, 0.09, 0.24, 2100, 12);
-      this._pixieSyllable(t + 0.09, 820, 1640, 0.24, 0.26, 2500, 16);
-      this._noise(t + 0.08, 0.22, 0.12, 3200);
+      this._pixieSyllable(t, 620, 1120, 0.1, 0.64, 1750, 12);
+      this._pixieSyllable(t + 0.1, 820, 1640, 0.25, 0.68, 2100, 16);
+      this._noise(t + 0.08, 0.24, 0.26, 2800, dest);
     } else {
-      // 'talk': 3–5 korta melodiösa Pixie-stavelser (Animal Crossing-känsla)
+      // 'talk': melodiösa Pixie-stavelser
       const count = opts.syllables || 4;
       const base = [640, 760, 700, 860, 780];
       for (let i = 0; i < count; i++) {
         const f0 = base[i % base.length] + ((Math.random() - 0.5) * 90);
         const f1 = f0 * (i === count - 1 ? 1.24 : 1.08);
-        this._pixieSyllable(t + i * 0.075, f0, f1, 0.062, 0.2, 1850 + (i % 3) * 180, 10);
+        this._pixieSyllable(t + i * 0.08, f0, f1, 0.07, 0.6, 1600 + (i % 3) * 180, 10);
       }
     }
   }

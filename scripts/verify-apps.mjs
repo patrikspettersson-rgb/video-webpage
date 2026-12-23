@@ -61,7 +61,16 @@ function pump(frames = 1, dtMs = 16, each) {
 }
 const click = (node, type = 'click', extra = {}) => node.dispatchEvent(new window.MouseEvent(type, { bubbles: true, ...extra }));
 const sfxCalls = [];
-const audio = new Proxy({}, { get: (t, k) => (...a) => { if (k === 'sfx') sfxCalls.push(a[0]); } });
+const voiceCalls = [];
+const audio = new Proxy({}, {
+  get(t, k) {
+    if (k === 'muted') return false;
+    return (...a) => {
+      if (k === 'sfx') sfxCalls.push(a[0]);
+      if (k === 'playSpiritVoice') voiceCalls.push(a[0]);
+    };
+  },
+});
 
 // ---------------------------------------------------------------- testramverk
 const results = [];
@@ -214,6 +223,12 @@ await test('Jul-OS -> Instagram: kluriga julgåtor (inga nyckelord), max 3 chatt
   const h = await open('instagram');
   const { app } = h;
   assert(app.getState().phase === 'CLUE' && app.getState().round === 0, 'startar i CLUE-fas runda 0');
+  const listenBtn = app.el.querySelector('.ig-listen-btn');
+  assert(listenBtn && listenBtn.textContent.includes('Lyssna efter anden'), '🔊 Lyssna efter anden-knapp finns');
+  const voicesBefore = voiceCalls.length;
+  click(listenBtn);
+  pump(2);
+  assert(voiceCalls.length > voicesBefore && voiceCalls[voiceCalls.length - 1] === 'laugh', 'Lyssna-knapp triggar rundans röstledtråd (laugh)');
   const replies = app.el.querySelectorAll('.ig-reply');
   assert(replies.length === 3, '3 snabbsvarsknappar visas i ig-dock');
   const wrongBtn = app.el.querySelector('.ig-reply[data-correct="0"]');
@@ -363,19 +378,114 @@ await test('Swish: 1-lagers 3D-kassaskåp ([2, 4, 3]), live koppling, låspinne,
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);
 
-  // AudioDirector API-kontroll (orörd)
+  // AudioDirector API-kontroll & röstsyntes för alla rösttyper
   const audioMod = await import(pathToFileURL(path.join(ROOT, 'jul/audio.js')).href);
-  const ad = new audioMod.AudioDirector('xmas-calm.mp3');
-  assert(typeof ad.playSpiritVoice === 'function', 'AudioDirector.playSpiritVoice finns');
-  assert(typeof ad.setPuzzleDucking === 'function', 'AudioDirector.setPuzzleDucking finns');
-  assert(typeof ad.playCandyCombo === 'function', 'AudioDirector.playCandyCombo finns');
-  assert(typeof ad.startCaptureBeam === 'function', 'AudioDirector.startCaptureBeam finns');
-  assert(typeof ad.playIceCrack === 'function', 'AudioDirector.playIceCrack finns');
+  const mkParam = (v = 1) => ({ value: v, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime(nv) { this.value = nv; }, cancelScheduledValues() {} });
+  const mkNode = () => ({ connect(d) { return d; }, disconnect() {} });
+  const origAC = window.AudioContext;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ arrayBuffer: async () => new ArrayBuffer(8) });
+  window.AudioContext = class FakeAudioContext {
+    constructor() { this.currentTime = 1; this.sampleRate = 44100; this.state = 'running'; this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    decodeAudioData(ab, ok) { ok?.({ duration: 1 }); return Promise.resolve({ duration: 1 }); }
+    createGain() { return { ...mkNode(), gain: mkParam(1) }; }
+    createOscillator() { return { ...mkNode(), type: 'sine', frequency: mkParam(440), start() {}, stop() {} }; }
+    createBiquadFilter() { return { ...mkNode(), type: 'bandpass', frequency: mkParam(1000), Q: mkParam(1) }; }
+    createDynamicsCompressor() { return { ...mkNode(), threshold: mkParam(-16), knee: mkParam(12), ratio: mkParam(4), attack: mkParam(0.004), release: mkParam(0.14) }; }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBufferSource() { return { ...mkNode(), buffer: null, loop: false, playbackRate: mkParam(1), start() {}, stop() {} }; }
+  };
+  try {
+    const ad = new audioMod.AudioDirector('xmas-calm.mp3');
+    assert(typeof ad.playSpiritVoice === 'function', 'AudioDirector.playSpiritVoice finns');
+    assert(typeof ad.duckForVoice === 'function', 'AudioDirector.duckForVoice finns');
+    assert(typeof ad.setPuzzleDucking === 'function', 'AudioDirector.setPuzzleDucking finns');
+    assert(typeof ad.playCandyCombo === 'function', 'AudioDirector.playCandyCombo finns');
+    assert(typeof ad.startCaptureBeam === 'function', 'AudioDirector.startCaptureBeam finns');
+    assert(typeof ad.playIceCrack === 'function', 'AudioDirector.playIceCrack finns');
+    ad.unlock();
+    for (const vt of ['laugh', 'hot', 'shiver', 'shock', 'talk', 'dizzy', 'escape']) {
+      ad.playSpiritVoice(vt);
+    }
+    assert(ad.voiceDucked === true, 'duckForVoice aktiveras vid playSpiritVoice');
+    clearTimeout(ad._voiceDuckTimer);
+  } finally {
+    window.AudioContext = origAC;
+    globalThis.fetch = origFetch;
+  }
+});
+
+// ---------------------------------------------------------------- 6) AR: radar-hysteres, smygmekanik & CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH
+await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS', async () => {
+  const arMod = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/ar.js')).href);
+  const { wrapDeltaYaw, stepArrowHysteresis, computeStealthState, computeGyroDragProgress, mountAR } = arMod;
+
+  // ±180° wrap & hysteres-test
+  assert(wrapDeltaYaw(181) === -179 && wrapDeltaYaw(-181) === 179 && wrapDeltaYaw(360) === 0, 'wrapDeltaYaw i [-180, +180]');
+  assert(stepArrowHysteresis(17, 0) === 0 && stepArrowHysteresis(21, 0) === 0, 'pil dold inom ±18°..22°');
+  assert(stepArrowHysteresis(23, 0) === 1 && stepArrowHysteresis(20, 1) === 1 && stepArrowHysteresis(18, 1) === 0, 'hysteres vid utgång/ingång 18°/22°');
+  // Bakom ryggen: låst på höger (+1) trots pendling över ±180° ända tills < 145° på vänster sida
+  let side = stepArrowHysteresis(178, 0);
+  assert(side === 1, 'pil startar höger vid +178°');
+  side = stepArrowHysteresis(-179, side);
+  assert(side === 1, 'pil hoppar INTE vid -179° (över ±180°-gränsen)');
+  side = stepArrowHysteresis(-153, side);
+  assert(side === 1, 'pil håller sida vid -153°');
+  side = stepArrowHysteresis(-148, side);
+  assert(side === 1, 'pil håller sida tills tydligt < 145°');
+  side = stepArrowHysteresis(-142, side);
+  assert(side === -1, 'pil byter mjukt till vänster vid -142°');
+
+  // Smygmekanik
+  assert(computeStealthState(10).speedMult === 0.35 && computeStealthState(10).tone === 'emerald', 'smyger < 32°/s -> 0.35x');
+  assert(computeStealthState(50).speedMult === 1.0, 'normal 32–75°/s -> 1.0x');
+  assert(computeStealthState(90).speedMult === 1.75 && computeStealthState(90).tone === 'orange', 'ryckig > 75°/s -> 1.75x');
+
+  // Gyro-drag progress
+  assert(computeGyroDragProgress(0, 0) === 0 && computeGyroDragProgress(0, -25) === 1, 'computeGyroDragProgress 0 -> 1 vid lutning neråt');
+
+  // Fullt AR-flöde: 5 träffar -> CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH -> Jul-OS
+  const { SensorController } = await import(pathToFileURL(path.join(ROOT, 'ar-test/sensors.js')).href);
+  const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
+  const stage = document.getElementById('stage');
+  const videoEl = document.createElement('video');
+  const sensors = new SensorController({ videoEl, panTargetEl: stage });
+  let arDone = false;
+  const ar = mountAR({ audio, stage }, { sensors, videoEl, arStart: Promise.resolve(), done: () => { arDone = true; } });
+  await Promise.resolve();
+  pump(3, 16);
+  for (let i = 0; i < 5; i++) ar.triggerHitForTest();
+  assert(ar.getState().phase === 'CAPTURE_BEAM', '5 träffar -> CAPTURE_BEAM');
+  ar.holdBeamForTest(true);
+  pump(120, 40, () => {
+    const st = ar.getState();
+    if (st.phase === 'CAPTURE_BEAM') {
+      sensors._targetYaw = st.yaw;
+      sensors._targetPitch = st.pitch;
+    }
+  }); // ~2.8s i låst sikte -> 100% -> GYRO_DRAG_TO_SWISH
+  assert(ar.getState().phase === 'GYRO_DRAG_TO_SWISH', '100% stråle -> GYRO_DRAG_TO_SWISH (hade ' + ar.getState().phase + ')');
+  ar.dragDownForTest(1);
+  pump(35, 30); // drar/lutar in anden i Swish -> SWISH_BREACH
+  assert(ar.getState().phase === 'SWISH_BREACH', '100% ner i Swish -> SWISH_BREACH (hade ' + ar.getState().phase + ')');
+  pump(30, 40); // > 0.9s -> breachStep === 1 (skakar & bryter sig fri)
+  assert(ar.getState().breachStep === 1, 'efter 0.9s paus -> utbrytning (breachStep === 1)');
+  pump(35, 40); // >= 1.95s -> finish()
+  await new Promise((r) => setTimeout(r, 320));
+  assert(arDone, 'AR avslutas rent efter SWISH_BREACH');
+
+  // Jul-OS utbrytningsintro från Swish -> Spotify
+  const os = mountOS({ audio, stage }, { onFinished: () => {}, fromBreach: true });
+  pump(5, 30);
+  os.destroy();
+  sensors.destroy();
+  stage.innerHTML = '';
 });
 
 // ---------------------------------------------------------------- slutrapport
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);
 if (failed.length || errors.length) process.exit(1);
-console.log('✔ Alla 5 appar + Pixar-ande: 0 undantag.');
+console.log('✔ Alla 5 appar + Pixar-ande + Audio + AR: 0 undantag.');
 process.exit(0);

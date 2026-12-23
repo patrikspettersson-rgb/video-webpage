@@ -470,13 +470,13 @@ function sceneGift() {
 // ---------------------------------------------------------------- Scen 4/5
 function sceneAR(arStart) {
   const prev = current;
-  const ar = mountAR({ audio, stage }, { sensors, videoEl, arStart, done: () => sceneOS() });
+  const ar = mountAR({ audio, stage }, { sensors, videoEl, arStart, done: () => sceneOS({ fromBreach: true }) });
   current = { destroy() { ar.destroy(); } };
   prev?.destroy?.();
 }
 
-function sceneOS() {
-  const os = mountOS({ audio, stage }, { onFinished: sceneFinal });
+function sceneOS(opts = {}) {
+  const os = mountOS({ audio, stage }, { onFinished: sceneFinal, fromBreach: Boolean(opts.fromBreach) });
   show(os);
 }
 

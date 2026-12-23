@@ -144,7 +144,7 @@ export function createSpiritActor(container, opts = {}) {
 
     wrapEl.classList.add('sp-talking');
     const audio = sayOpts.audio || opts.audio;
-    if (sayOpts.voice !== false && audio?.playSpiritVoice) {
+    if (sayOpts.voice !== false && !audio?.muted && audio?.playSpiritVoice) {
       audio.playSpiritVoice(sayOpts.voice || 'talk');
     }
     talkTimer = setTimeout(() => {

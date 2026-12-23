@@ -1,5 +1,6 @@
-/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 5 apparna. */
+/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 5 apparna + utbrytning ur Swish in i Spotify. */
 import { el, assetUrl } from '../util.js';
+import { createSpiritActor } from '../spirit.js';
 
 const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
 const ICONS = Object.fromEntries(Object.entries(ICON_FILE).map(([k, f]) => [k, `<img class="app-ico" src="${assetUrl(f)}" alt="" draggable="false">`]));
@@ -11,7 +12,7 @@ const APPS = [
   ['swish', 'Swish', 'Sista chansen — Swish-kassaskåpet! 💚'],
 ];
 
-export function mountOS(ctx, { onFinished, startIdx = 0 }) {
+export function mountOS(ctx, { onFinished, startIdx = 0, fromBreach = false }) {
   const root = el('div', 'scene os');
   const now = new Date();
   root.style.backgroundImage = `url(${assetUrl('julos-wallpaper.webp')})`;
@@ -27,6 +28,12 @@ export function mountOS(ctx, { onFinished, startIdx = 0 }) {
     grid.appendChild(b);
     return b;
   });
+
+  let breachRaf = 0;
+  let breachActor = null;
+  let breachDoneTimer = 0;
+  let lockTimer = 0;
+  let alive = true;
 
   function refresh() {
     btns.forEach((b, i) => {
@@ -49,6 +56,77 @@ export function mountOS(ctx, { onFinished, startIdx = 0 }) {
     refresh();
     push(APPS[state.idx][2]);
     state.timer = setTimeout(() => { if (!state.current && !state.opening) open(state.idx); }, 1300);
+  }
+
+  function playBreachIntro() {
+    refresh();
+    const swishBtn = btns[4];
+    const spotifyBtn = btns[0];
+    const padlockEl = swishBtn?.querySelector('.padlock');
+    const banner = root.querySelector('.os-banner');
+    if (banner) banner.textContent = '⚡ Swish-anden slog sig fri inne i mobilen!';
+    swishBtn?.classList.add('swish-breaching');
+    if (padlockEl) padlockEl.classList.add('off');
+
+    const centerOf = (node, fbX, fbY) => {
+      const r = node?.getBoundingClientRect?.();
+      const rr = root.getBoundingClientRect?.();
+      if (r && r.width > 0 && rr && rr.width > 0) {
+        return { x: r.left + r.width / 2 - rr.left, y: r.top + r.height / 2 - rr.top };
+      }
+      return { x: fbX, y: fbY };
+    };
+    const w = root.clientWidth || window.innerWidth || 390;
+    const h = root.clientHeight || window.innerHeight || 800;
+    const from = centerOf(swishBtn, w * 0.50, h * 0.54);
+    const to = centerOf(spotifyBtn, w * 0.22, h * 0.40);
+
+    breachActor = createSpiritActor(root, { mood: 'laugh', audio: ctx.audio, size: 80, className: 'spirit-os-breach' });
+    breachActor.set25D({ x: from.x, y: from.y, scale: 0.45, alpha: 1, visible: true, trail: true });
+    breachActor.react('laugh');
+    ctx.audio.playSpiritVoice?.('laugh');
+
+    lockTimer = setTimeout(() => {
+      if (!alive) return;
+      if (padlockEl) {
+        padlockEl.classList.remove('off');
+        padlockEl.classList.add('slam');
+      }
+      swishBtn?.classList.remove('swish-breaching');
+      ctx.audio.sfx('lock');
+    }, 340);
+
+    const tStart = performance.now();
+    const DUR = 1450;
+    let sangEscape = false;
+    const step = (now) => {
+      if (!alive || !breachActor) return;
+      const u = Math.min(1, (now - tStart) / DUR);
+      if (u >= 0.38 && !sangEscape) {
+        sangEscape = true;
+        ctx.audio.playSpiritVoice?.('escape');
+      }
+      // 2 tydliga studsbågar över hemskärmen från Swish -> Spotify
+      const bx = from.x + (to.x - from.x) * u;
+      const baseLineY = from.y + (to.y - from.y) * u;
+      const bounce = Math.abs(Math.sin(u * Math.PI * 2)) * 96 * (1 - u * 0.25);
+      const sc = u < 0.18 ? 0.45 + (u / 0.18) * 0.72 : (u > 0.82 ? 1.17 - ((u - 0.82) / 0.18) * 0.82 : 1.15);
+      breachActor.set25D({ x: bx, y: baseLineY - bounce, scale: sc, alpha: u > 0.9 ? (1 - u) * 10 : 1, visible: true, trail: true });
+      if (u < 1) {
+        breachRaf = requestAnimationFrame(step);
+      } else {
+        spotifyBtn?.classList.add('spotify-breach-hit');
+        breachActor.spawnDust(12, 48);
+        ctx.audio.sfx('glitter');
+        breachDoneTimer = setTimeout(() => {
+          breachActor?.destroy();
+          breachActor = null;
+          spotifyBtn?.classList.remove('spotify-breach-hit');
+          if (alive) schedule();
+        }, 220);
+      }
+    };
+    breachRaf = requestAnimationFrame(step);
   }
 
   async function open(i) {
@@ -85,6 +163,19 @@ export function mountOS(ctx, { onFinished, startIdx = 0 }) {
     }
   }
 
-  schedule();
-  return { destroy() { clearTimeout(state.timer); state.current?.destroy(); root.remove(); } };
+  if (fromBreach && startIdx === 0) playBreachIntro();
+  else schedule();
+
+  return {
+    destroy() {
+      alive = false;
+      cancelAnimationFrame(breachRaf);
+      clearTimeout(state.timer);
+      clearTimeout(breachDoneTimer);
+      clearTimeout(lockTimer);
+      breachActor?.destroy();
+      state.current?.destroy();
+      root.remove();
+    },
+  };
 }
