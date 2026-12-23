@@ -9,8 +9,8 @@
   "webhookUrl": "",
   "lamps": [
     {
-      "title": "Lykta 1 — Minnen",
-      "themeWord": "Lycka",
+      "title": "Lykta 1 — Glädje",
+      "themeWord": "GLÄDJE",
       "text": "Här börjar vandringen — redigera gärna den här texten.",
       "photos": [
         {
@@ -28,12 +28,16 @@
         {
           "src": "photos/photo-10.webp",
           "caption": ""
+        },
+        {
+          "src": "photos/photo-03.webp",
+          "caption": ""
         }
       ]
     },
     {
-      "title": "Lykta 2 — Äventyr",
-      "themeWord": "Livslust",
+      "title": "Lykta 2 — Lycka",
+      "themeWord": "LYCKA",
       "text": "Mitt i skogen finns de bästa stunderna — redigera gärna.",
       "photos": [
         {
@@ -46,17 +50,6 @@
         },
         {
           "src": "photos/photo-08.webp",
-          "caption": ""
-        }
-      ]
-    },
-    {
-      "title": "Lykta 3 — Tillsammans",
-      "themeWord": "Leenden",
-      "text": "Och tillsammans är det bäst — redigera gärna.",
-      "photos": [
-        {
-          "src": "photos/photo-03.webp",
           "caption": ""
         },
         {

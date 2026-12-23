@@ -172,17 +172,50 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 2) Jul-OS -> Instagram 4 bild-hotspots, 1 gåtbubbla & 3 kluriga rundor
-await test('Jul-OS -> Instagram: 4 klickbara bild-hotspots, 1 gåtbubbla (ingen chattvägg), fel hotspot & 3 rundor till vinst', async () => {
+// ---------------------------------------------------------------- 2) Jul-OS -> Instagram: pixelklistrade SVG-konturer, computeCoverTransform & kunskapsfrågor
+await test('Jul-OS -> Instagram: SVG-konturer (0 textskylt-knappar), computeCoverTransform, kunskapspool, återkommande gömställe & 3 rundor', async () => {
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
   for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-riddle-bubble', '.ig-toast', '.ig-hearts', '.ig-fx']) {
     const line = css.split('\n').find((l) => l.includes(sel) && l.includes('{'));
     assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
   }
 
-  const { IG_ROUNDS, IG_HOTSPOTS, IG_RIDDLES } = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
-  assert(IG_HOTSPOTS.length === 4, '4 klickbara objekt-hotspots definierade');
-  assert(IG_ROUNDS.length === 3 && IG_RIDDLES.length === 4, '3 aktiva gåtrundor + 1 reservgåta');
+  const {
+    IG_BG_WIDTH, IG_BG_HEIGHT, IG_HOTSPOTS, IG_QUESTION_POOL, IG_RIDDLES,
+    computeCoverTransform, buildInstagramRounds,
+  } = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
+
+  assert(IG_BG_WIDTH === 756 && IG_BG_HEIGHT === 1344, 'instagram-bg.webp dimensioner 756x1344');
+  assert(IG_HOTSPOTS.length === 4, '4 uppmätta objekt i vardagsrummet');
+  for (const spot of IG_HOTSPOTS) {
+    assert(Array.isArray(spot.polygon) && spot.polygon.length >= 4, `${spot.id} har polygonkontur`);
+    const pool = IG_QUESTION_POOL[spot.id];
+    assert(Array.isArray(pool) && pool.length >= 2, `${spot.id} har >= 2 kunskapsfrågor`);
+    assert(new Set(pool.map((q) => q.riddle)).size === pool.length, `${spot.id} har unika frågor`);
+  }
+  assert(IG_RIDDLES.length >= 8, 'minst 8 unika kunskapsfrågor totalt');
+
+  // computeCoverTransform: smal stående mobil (390x844) & bred skärm (1280x720)
+  const mob = computeCoverTransform(390, 844, 756, 1344);
+  assert(Math.abs(mob.renderedH - 844) < 0.1 && mob.renderedW > 390 && mob.offsetX < 0 && Math.abs(mob.offsetY) < 0.1, 'cover-mappning smal mobil (horisontell beskärning)');
+  const mobCenter = mob.toStage(0.5, 0.5);
+  assert(Math.abs(mobCenter.x - 195) < 0.1 && Math.abs(mobCenter.y - 422) < 0.1, 'mobil mittpunkt bevarad');
+  const mobBack = mob.toNorm(mobCenter.x, mobCenter.y);
+  assert(Math.abs(mobBack.x - 0.5) < 1e-6 && Math.abs(mobBack.y - 0.5) < 1e-6, 'toStage/toNorm rundresa stämmer');
+
+  const wide = computeCoverTransform(1280, 720, 756, 1344);
+  assert(Math.abs(wide.renderedW - 1280) < 0.1 && wide.renderedH > 720 && Math.abs(wide.offsetX) < 0.1 && wide.offsetY < 0, 'cover-mappning bred skärm (vertikal beskärning)');
+  assert(wide.viewBox === '0 0 1280 720', 'SVG viewBox matchar scenens storlek');
+
+  // buildInstagramRounds: 3 rundor, minst ett återkommande gömställe med olika oanvända frågor
+  for (const seed of [0.05, 0.27, 0.51, 0.79, 0.94]) {
+    let s = seed;
+    const rng = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+    const rounds = buildInstagramRounds(rng);
+    assert(rounds.length === 3, '3 rundor per omgång');
+    assert(new Set(rounds.map((r) => r.target)).size <= 2, 'minst ett objekt återkommer i omgången');
+    assert(new Set(rounds.map((r) => r.id)).size === 3 && new Set(rounds.map((r) => r.riddle)).size === 3, 'inga upprepade frågor');
+  }
 
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
   const stage = document.getElementById('stage');
@@ -193,20 +226,25 @@ await test('Jul-OS -> Instagram: 4 klickbara bild-hotspots, 1 gåtbubbla (ingen 
   click(icons[1]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.ig-stage'), 'Instagram monterad via Jul-OS ikon-klick');
+  assert(!stage.querySelector('.ig-hotspot') && !stage.querySelector('.ig-hotspots') && !stage.querySelector('.ig-hs-lbl'), 'inga fristående hotspot-knappar eller textskyltar');
   assert(!stage.querySelector('.ig-chat') && !stage.querySelector('.ig-replies') && !stage.querySelector('.ig-listen-btn'), 'ingen chattvägg, svarsrad eller lyssna-knapp');
+
+  const svg = stage.querySelector('svg.ig-svg');
+  assert(svg && svg.getAttribute('viewBox') === `0 0 ${W} ${H}`, 'transparent SVG-lager med cover-viewBox monterat');
+  assert(svg.querySelectorAll('.ig-obj').length === 4, '4 integrerade SVG-konturobjekt i bilden');
 
   let guard = 0;
   while (stage.querySelector('.ig-stage') && guard++ < 25) {
     pump(1);
     const bubble = stage.querySelector('.ig-riddle-bubble');
     assert(bubble && bubble.textContent.trim().length > 0, 'en ren gåtbubbla visas');
-    const hsWrap = stage.querySelector('.ig-hotspots');
-    if (hsWrap && !hsWrap.hidden) {
-      const roundIdx = Math.min(IG_ROUNDS.length - 1, Number((bubble.textContent.match(/(\d+)\/3/) || [, 1])[1]) - 1);
-      const targetId = IG_ROUNDS[roundIdx].target;
-      const btn = stage.querySelector(`.ig-hotspot[data-hotspot="${targetId}"]`);
-      assert(btn, `hotspot ${targetId} finns i bilden`);
-      click(btn);
+    if (!svg.classList.contains('shoot')) {
+      const txt = bubble.textContent;
+      const matched = IG_RIDDLES.find((r) => txt.includes(r.riddle));
+      assert(matched, 'aktuell ledtråd hittad i kunskapspoolen');
+      const obj = svg.querySelector(`.ig-obj[data-hotspot="${matched.target}"]`);
+      assert(obj, `SVG-kontur för ${matched.target} finns i bilden`);
+      click(obj);
       pump(2);
     } else {
       const realBtn = stage.querySelector('.ig-actor.real');
@@ -222,32 +260,38 @@ await test('Jul-OS -> Instagram: 4 klickbara bild-hotspots, 1 gåtbubbla (ingen 
 
   const h = await open('instagram');
   const { app } = h;
-  assert(app.getState().phase === 'riddle' && app.getState().round === 0, 'startar i riddle-fas runda 0');
-  const hotspots = app.el.querySelectorAll('.ig-hotspot');
-  assert(hotspots.length === 4, '4 klickbara hotspots i bilden');
+  const st0 = app.getState();
+  assert(st0.phase === 'riddle' && st0.round === 0, 'startar i riddle-fas runda 0');
+  assert(new Set(st0.rounds.map((r) => r.target)).size <= 2, 'omgång har återkommande gömställe');
+  const svg2 = app.el.querySelector('svg.ig-svg');
+  assert(svg2.querySelectorAll('.ig-obj').length === 4, '4 klickbara SVG-konturer i bilden');
 
-  const wrongId = IG_HOTSPOTS.find((x) => x.id !== IG_ROUNDS[0].target).id;
-  click(app.el.querySelector(`.ig-hotspot[data-hotspot="${wrongId}"]`));
+  const wrongId = IG_HOTSPOTS.find((x) => x.id !== st0.rounds[0].target).id;
+  click(svg2.querySelector(`.ig-obj[data-hotspot="${wrongId}"]`));
   pump(2);
-  assert(app.getState().pen === 10 && app.getState().phase === 'riddle', 'fel hotspot ger +10 % utan frys');
+  assert(app.getState().pen === 10 && app.getState().phase === 'riddle', 'fel objekt ger +10 % utan frys');
   assert(!app.el.querySelector('.ig-toast')?.hidden, 'kort retfull toast visas vid fel val');
+
+  app.dispatch({ type: 'nisse' });
+  pump(2);
+  assert(svg2.querySelector(`.ig-obj[data-hotspot="${st0.rounds[0].target}"]`).classList.contains('is-help'), 'Nisse-hjälp tänder extra tydlig konturglöd');
 
   let steps = 0;
   while (app.getState().status === 'play' && steps++ < 20) {
     pump(1);
     const st = app.getState();
     if (st.phase === 'riddle') {
-      const targetId = IG_ROUNDS[st.round].target;
-      click(app.el.querySelector(`.ig-hotspot[data-hotspot="${targetId}"]`));
+      const targetId = st.rounds[st.round].target;
+      click(svg2.querySelector(`.ig-obj[data-hotspot="${targetId}"]`));
       pump(2);
-      assert(app.getState().phase === 'shoot', 'rätt hotspot avslöjar anden (phase === shoot)');
-      assert(app.el.querySelector('.ig-hotspots').hidden === true, 'hotspots döljs under shoot-fasen');
+      assert(app.getState().phase === 'shoot', 'rätt kontur avslöjar anden (phase === shoot)');
+      assert(svg2.classList.contains('shoot'), 'konturglöder tonas ner och inaktiveras under shoot-fasen');
     } else {
       click(app.el.querySelector('.ig-actor.real'), 'pointerdown');
       pump(2);
     }
   }
-  assert(app.getState().status === 'win' && app.getState().hits === 3, 'Instagram vinst efter 3 gåtrundor');
+  assert(app.getState().status === 'win' && app.getState().hits === 3, 'Instagram vinst efter 3 kunskapsrundor');
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);

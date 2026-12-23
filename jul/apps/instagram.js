@@ -1,59 +1,247 @@
 /**
- * Scen 7 — Instagram Live (ORDER #015): Avskalat bild- & gåtspel med 4 klickbara objekt i bilden.
- * Behåller rena vardagsrumsgrafiken (instagram-bg.webp), LIVE-headern, stigande hjärtan,
- * glöggpils-skjutkänslan och 2.5D-ande-poser + musikaliska ljudeffekter.
- *   Fas 1 ('riddle'): 1 luftig gåtbubbla från @swish_anden + 4 klickbara objekt (hotspots) i bilden.
- *   Fas 2 ('shoot'):  Rätt objekt blixtrar i guld och avslöjar anden -> skjut med glöggpilen (3 rundor = vinst!).
+ * Scen 7 — Instagram Live (ORDER #016):
+ * Pixelklistrade SVG-konturmarkeringar direkt längs de 4 verkliga objekten i jul/assets/instagram-bg.webp
+ * (exakt object-fit: cover-kompensation via computeCoverTransform) + kunskaps-/uteslutningsfrågor
+ * där samma gömställe kan återkomma med en ny, oanvänd ledtråd.
+ *   Fas 1 ('riddle'): 1 ren gåtbubbla från @swish_anden + 4 integrerade SVG-konturglöder i rummet.
+ *   Fas 2 ('shoot'):  Konturerna tonas ner helt och anden hoppar fram vid objektet -> skjut glöggpilen!
  */
 import { createApp } from './common.js';
 import { rand, el, assetUrl } from '../util.js';
 import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export const IG_BG_WIDTH = 756;
+export const IG_BG_HEIGHT = 1344;
+
+/**
+ * Uppmätta från jul/assets/instagram-bg.webp (756×1344 px).
+ * Alla 4 objekt och deras träffpunkter ligger synliga även i stående 9:19.5 (390×844) cover-utsnitt.
+ */
 export const IG_HOTSPOTS = [
-  { id: 'gran', label: 'Granen', icon: '🎄', x: 0.20, y: 0.48 },
-  { id: 'spis', label: 'Öppna spisen', icon: '🔥', x: 0.48, y: 0.46 },
-  { id: 'fonster', label: 'Fönstret', icon: '🪟', x: 0.76, y: 0.34 },
-  { id: 'fatolj', label: 'Fåtöljen', icon: '🛋️', x: 0.76, y: 0.62 },
+  {
+    id: 'fonster',
+    label: 'Fönstret',
+    x: 0.175,
+    y: 0.350,
+    polygon: [
+      [0.005, 0.206],
+      [0.245, 0.232],
+      [0.245, 0.472],
+      [0.005, 0.478],
+    ],
+  },
+  {
+    id: 'fatolj',
+    label: 'Fåtöljen',
+    x: 0.185,
+    y: 0.580,
+    polygon: [
+      [0.005, 0.480],
+      [0.118, 0.476],
+      [0.150, 0.495],
+      [0.162, 0.526],
+      [0.286, 0.538],
+      [0.298, 0.562],
+      [0.290, 0.655],
+      [0.258, 0.688],
+      [0.240, 0.662],
+      [0.005, 0.688],
+    ],
+  },
+  {
+    id: 'gran',
+    label: 'Granen',
+    x: 0.515,
+    y: 0.485,
+    polygon: [
+      [0.517, 0.335],
+      [0.550, 0.392],
+      [0.588, 0.440],
+      [0.625, 0.502],
+      [0.656, 0.562],
+      [0.605, 0.586],
+      [0.515, 0.598],
+      [0.415, 0.586],
+      [0.365, 0.562],
+      [0.402, 0.502],
+      [0.442, 0.442],
+      [0.485, 0.392],
+    ],
+  },
+  {
+    id: 'spis',
+    label: 'Öppna spisen',
+    x: 0.840,
+    y: 0.545,
+    polygon: [
+      [0.768, 0.422],
+      [0.995, 0.418],
+      [0.995, 0.660],
+      [0.788, 0.644],
+      [0.788, 0.488],
+      [0.768, 0.454],
+    ],
+  },
 ];
 
-export const IG_RIDDLES = [
-  {
-    id: 0,
-    target: 'spis',
-    riddle: 'Jag slukar ved för att leva, men slocknar direkt om du bjuder på något att dricka. Var gömmer jag mig?',
-    soundType: 'hot',
-  },
-  {
-    id: 1,
-    target: 'fonster',
-    riddle: 'Jag skiljer kyla från värme men låter ändå både månsken och nyfikna blickar gå rakt igenom. Var är jag?',
-    soundType: 'shiver',
-  },
-  {
-    id: 2,
-    target: 'fatolj',
-    riddle: 'Jag har både rygg och två armar, men kan varken klappa händerna eller resa mig upp. Hitta mig!',
-    soundType: 'laugh',
-  },
-  {
-    id: 3,
-    target: 'gran',
-    riddle: 'Jag står stadigt på en fot med stjärna i topp och vaktar hemligheter i prasslande papper.',
-    soundType: 'laugh',
-  },
-];
+export const IG_QUESTION_POOL = {
+  fonster: [
+    {
+      id: 'fonster-1',
+      target: 'fonster',
+      riddle: 'Mitt gömställe är tillverkat av upphettad kiselsand som kylts ner till ett genomskinligt, fast ämne.',
+      soundType: 'shiver',
+    },
+    {
+      id: 'fonster-2',
+      target: 'fonster',
+      riddle: 'Här skiljs varm inneluft från vinterkyla av en yta som kan få kondens – men släpper igenom både månsken och blickar.',
+      soundType: 'shiver',
+    },
+  ],
+  spis: [
+    {
+      id: 'spis-1',
+      target: 'spis',
+      riddle: 'Här pågår en exoterm förbränning där trä omvandlas till koldioxid, vattenånga och strålningsvärme.',
+      soundType: 'hot',
+    },
+    {
+      id: 'spis-2',
+      target: 'spis',
+      riddle: 'Mitt gömställe är murat i eldfast material och kopplat till en vertikal rökkanal upp genom taket.',
+      soundType: 'hot',
+    },
+  ],
+  gran: [
+    {
+      id: 'gran-1',
+      target: 'gran',
+      riddle: 'Jag gömmer mig i en barrväxt ur släktet Picea som bildar kåda och behåller klorofyllet i minusgrader.',
+      soundType: 'laugh',
+    },
+    {
+      id: 'gran-2',
+      target: 'gran',
+      riddle: 'Mitt gömställe har vaxade barr som minskar avdunstning, sköter fotosyntes på sommaren och saknar rötter här inne.',
+      soundType: 'laugh',
+    },
+  ],
+  fatolj: [
+    {
+      id: 'fatolj-1',
+      target: 'fatolj',
+      riddle: 'Jag vilar i en stoppad konstruktion av ram, fjädring och textil – byggd för att avlasta ryggraden för en person.',
+      soundType: 'laugh',
+    },
+    {
+      id: 'fatolj-2',
+      target: 'fatolj',
+      riddle: 'Det här objektet har ryggstöd och två armstöd men saknar helt hjul, motor och glas.',
+      soundType: 'laugh',
+    },
+  ],
+};
 
-// Kör 3 rappa rundor per omgång (4:e reservgåtan för gran ligger i IG_RIDDLES)
-export const IG_ROUNDS = IG_RIDDLES.slice(0, 3);
-const TOTAL_HITS = IG_ROUNDS.length; // 3 rundor = 3 träffar till vinst
+export const IG_RIDDLES = Object.values(IG_QUESTION_POOL).flat();
+
+/**
+ * Exakt matematisk kompensation för CSS `background-size: cover; background-position: center`
+ * (motsvarar `object-fit: cover`). Omvandlar normaliserade bildkoordinater [0..1] till scenpixlar.
+ */
+export function computeCoverTransform(stageW, stageH, imgW = IG_BG_WIDTH, imgH = IG_BG_HEIGHT) {
+  const sw = Math.max(1, Number(stageW) || 1);
+  const sh = Math.max(1, Number(stageH) || 1);
+  const iw = Math.max(1, Number(imgW) || IG_BG_WIDTH);
+  const ih = Math.max(1, Number(imgH) || IG_BG_HEIGHT);
+  const scale = Math.max(sw / iw, sh / ih);
+  const renderedW = iw * scale;
+  const renderedH = ih * scale;
+  const offsetX = (sw - renderedW) / 2;
+  const offsetY = (sh - renderedH) / 2;
+  return {
+    stageW: sw,
+    stageH: sh,
+    imgW: iw,
+    imgH: ih,
+    scale,
+    renderedW,
+    renderedH,
+    offsetX,
+    offsetY,
+    viewBox: `0 0 ${sw} ${sh}`,
+    transform: `translate(${offsetX.toFixed(2)}, ${offsetY.toFixed(2)}) scale(${scale.toFixed(6)})`,
+    toStage: (nx, ny) => ({
+      x: offsetX + nx * renderedW,
+      y: offsetY + ny * renderedH,
+    }),
+    toNorm: (px, py) => ({
+      x: (px - offsetX) / renderedW,
+      y: (py - offsetY) / renderedH,
+    }),
+  };
+}
+
+function shuffled(arr, rng) {
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+/**
+ * Bygger 3 rundor där minst ett gömställe återkommer i två olika rundor,
+ * alltid med en ny, oanvänd kunskapsfråga från objektets frågepool.
+ */
+export function buildInstagramRounds(rng = Math.random) {
+  const safeRng = typeof rng === 'function' ? rng : Math.random;
+  const ids = IG_HOTSPOTS.map((h) => h.id);
+  const repeatId = ids[Math.min(ids.length - 1, Math.floor(safeRng() * ids.length))];
+  const others = ids.filter((id) => id !== repeatId);
+  const otherId = others[Math.min(others.length - 1, Math.floor(safeRng() * others.length))];
+
+  const patterns = [
+    [repeatId, otherId, repeatId],
+    [repeatId, repeatId, otherId],
+    [otherId, repeatId, repeatId],
+  ];
+  const order = patterns[Math.min(patterns.length - 1, Math.floor(safeRng() * patterns.length))];
+
+  const queues = new Map();
+  for (const id of ids) {
+    queues.set(id, shuffled(IG_QUESTION_POOL[id] || [], safeRng));
+  }
+  const usedIds = new Set();
+
+  return order.map((targetId) => {
+    const pool = queues.get(targetId) || [];
+    let q = pool.find((item) => !usedIds.has(item.id));
+    if (!q) q = (IG_QUESTION_POOL[targetId] || IG_RIDDLES)[0];
+    usedIds.add(q.id);
+    return { ...q };
+  });
+}
+
+export const IG_ROUNDS = buildInstagramRounds(() => 0.12);
+const TOTAL_HITS = 3;
 
 const hotspotById = (id) => IG_HOTSPOTS.find((h) => h.id === id) || IG_HOTSPOTS[0];
 
 export function mount(ctx) {
-  let stageEl = null, hotspotsEl = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
+  let stageEl = null, svgEl = null, worldG = null, actorsEl = null, heartsEl = null, fxEl = null, dartLayer = null;
   let viewersEl = null, sendFill = null, hudRightEl = null, bubbleEl = null, toastEl = null;
-  let spiritBtn = null, hotspotNodes = new Map();
+  let spiritBtn = null;
+  const objNodes = new Map();
   let errBox = null;
+  let imgW = IG_BG_WIDTH, imgH = IG_BG_HEIGHT;
+  let cover = computeCoverTransform(390, 800, imgW, imgH);
+  let ro = null;
 
   const showErr = (host, err) => {
     if (!host || errBox) return;
@@ -61,28 +249,51 @@ export function mount(ctx) {
     host.appendChild(errBox);
   };
 
-  const shootDart = (nx, ny, hitReal) => {
+  const syncCover = () => {
+    if (!stageEl || !svgEl) return;
+    const w = stageEl.clientWidth || window.innerWidth || 390;
+    const h = stageEl.clientHeight || window.innerHeight || 800;
+    cover = computeCoverTransform(w, h, imgW, imgH);
+    svgEl.setAttribute('viewBox', cover.viewBox);
+    svgEl.setAttribute('width', String(cover.stageW));
+    svgEl.setAttribute('height', String(cover.stageH));
+    if (worldG) worldG.setAttribute('data-cover-transform', cover.transform);
+    for (const spot of IG_HOTSPOTS) {
+      const node = objNodes.get(spot.id);
+      if (!node) continue;
+      const pts = spot.polygon
+        .map(([nx, ny]) => {
+          const p = cover.toStage(nx, ny);
+          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        })
+        .join(' ');
+      node.hit.setAttribute('points', pts);
+      node.glow.setAttribute('points', pts);
+      node.contour.setAttribute('points', pts);
+    }
+  };
+
+  const shootDart = (px, py, hitReal) => {
     if (!dartLayer || !stageEl) return;
     const w = stageEl.clientWidth || window.innerWidth || 390;
     const h = stageEl.clientHeight || window.innerHeight || 700;
     const sx = w * 0.5, sy = h * 0.92;
-    const ex = nx * w, ey = ny * h;
-    const ang = Math.atan2(ey - sy, ex - sx) * (180 / Math.PI) + 90;
+    const ang = Math.atan2(py - sy, px - sx) * (180 / Math.PI) + 90;
     const dart = el('div', 'ig-dart', '🏹');
     dart.style.left = sx + 'px';
     dart.style.top = sy + 'px';
     dart.style.transform = `translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)`;
     dartLayer.appendChild(dart);
     requestAnimationFrame(() => {
-      dart.style.transform = `translate(${(ex - sx - 16).toFixed(1)}px, ${(ey - sy - 16).toFixed(1)}px) rotate(${ang.toFixed(1)}deg) scale(0.75)`;
+      dart.style.transform = `translate(${(px - sx - 16).toFixed(1)}px, ${(py - sy - 16).toFixed(1)}px) rotate(${ang.toFixed(1)}deg) scale(0.75)`;
       dart.style.opacity = '0.2';
     });
     setTimeout(() => {
       dart.remove();
       if (hitReal) {
         const burst = el('div', 'ig-burst');
-        burst.style.left = ex + 'px';
-        burst.style.top = ey + 'px';
+        burst.style.left = px + 'px';
+        burst.style.top = py + 'px';
         dartLayer.appendChild(burst);
         setTimeout(() => burst.remove(), 380);
       }
@@ -97,13 +308,14 @@ export function mount(ctx) {
       fullBody: true,
       init(help) {
         const total = help ? 38 : 30;
-        const r0 = IG_ROUNDS[0];
-        const spot = hotspotById(r0.target);
+        const rounds = buildInstagramRounds(Math.random);
+        const spot = hotspotById(rounds[0].target);
         return {
           status: 'play',
           t: 0,
           total,
           time: total,
+          rounds,
           round: 0,
           phase: 'riddle', // 'riddle' | 'shoot'
           hits: 0,
@@ -151,7 +363,7 @@ export function mount(ctx) {
               if (s.toastT === 0) s.toast = '';
             }
             if (s.phase === 'shoot' && Math.random() < dt * 8) {
-              s.glitter.push({ x: s.spiritPos.x + rand(-0.05, 0.05), y: s.spiritPos.y + rand(-0.05, 0.05), t: 0 });
+              s.glitter.push({ x: s.spiritPos.x + rand(-0.04, 0.04), y: s.spiritPos.y + rand(-0.04, 0.04), t: 0 });
             }
             s.glitter = s.glitter.filter((g) => (g.t += dt) < 0.55);
             if (Math.random() < dt * 3) s.hearts.push({ x: rand(0.78, 0.94), y: 0.86, v: rand(0.14, 0.25), p: rand(0, 6) });
@@ -168,7 +380,7 @@ export function mount(ctx) {
           }
           if (a.type === 'pickHotspot' && s.status === 'play' && s.phase === 'riddle') {
             ctx.audio.unlock?.();
-            const rd = IG_ROUNDS[s.round];
+            const rd = s.rounds[s.round];
             if (!rd) return s;
             if (a.hotspotId === rd.target) {
               const spot = hotspotById(rd.target);
@@ -191,7 +403,7 @@ export function mount(ctx) {
               s.pen += 10;
               s.wrongHotspot = a.hotspotId;
               s.wrongT = 0.42;
-              s.toast = 'Haha, kallt! Tänk en gång till...';
+              s.toast = 'Haha, kallt! Läs ledtråden igen...';
               s.toastT = 1.8;
               ctx.audio.sfx('tap');
               ctx.audio.playSpiritVoice?.('laugh');
@@ -211,9 +423,9 @@ export function mount(ctx) {
               s.status = 'win';
               ctx.audio.sfx('chime', 3);
             } else {
-              s.round = Math.min(IG_ROUNDS.length - 1, s.round + 1);
+              s.round = Math.min(s.rounds.length - 1, s.round + 1);
               s.phase = 'riddle';
-              const nextRd = IG_ROUNDS[s.round];
+              const nextRd = s.rounds[s.round];
               const nextSpot = hotspotById(nextRd.target);
               s.spiritPos = { x: nextSpot.x, y: nextSpot.y };
               ctx.audio.playSpiritVoice?.('talk', { delay: 0.16 });
@@ -230,7 +442,49 @@ export function mount(ctx) {
       setup(view, dispatch, getState) {
         preloadSpiritPoses();
         stageEl = el('div', 'ig-stage');
-        hotspotsEl = el('div', 'ig-hotspots');
+
+        // Responsivt transparent SVG-lager ovanpå instagram-bg.webp med exact object-fit: cover-kompensation
+        svgEl = document.createElementNS(SVG_NS, 'svg');
+        svgEl.setAttribute('class', 'ig-svg');
+        svgEl.setAttribute('aria-label', 'Rumsobjekt');
+        worldG = document.createElementNS(SVG_NS, 'g');
+        worldG.setAttribute('class', 'ig-svg-world');
+        svgEl.appendChild(worldG);
+
+        for (const spot of IG_HOTSPOTS) {
+          const g = document.createElementNS(SVG_NS, 'g');
+          g.setAttribute('class', 'ig-obj');
+          g.setAttribute('data-hotspot', spot.id);
+          g.setAttribute('role', 'button');
+          g.setAttribute('tabindex', '0');
+          g.setAttribute('aria-label', spot.label);
+
+          const glow = document.createElementNS(SVG_NS, 'polygon');
+          glow.setAttribute('class', 'ig-glow');
+
+          const contour = document.createElementNS(SVG_NS, 'polygon');
+          contour.setAttribute('class', 'ig-contour');
+
+          const hit = document.createElementNS(SVG_NS, 'polygon');
+          hit.setAttribute('class', 'ig-hit');
+
+          g.append(glow, contour, hit);
+          const pick = (e) => {
+            e.stopPropagation();
+            dispatch({ type: 'pickHotspot', hotspotId: spot.id });
+          };
+          g.addEventListener('click', pick);
+          g.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              pick(e);
+            }
+          });
+
+          worldG.appendChild(g);
+          objNodes.set(spot.id, { g, glow, contour, hit });
+        }
+
         actorsEl = el('div', 'ig-actors');
         heartsEl = el('div', 'ig-hearts');
         fxEl = el('div', 'ig-fx');
@@ -242,22 +496,6 @@ export function mount(ctx) {
         toastEl.hidden = true;
         bubbleEl = el('div', 'ig-riddle-bubble');
 
-        // 4 klickbara objekt direkt på vardagsrumsbilden
-        for (const spot of IG_HOTSPOTS) {
-          const btn = el('button', 'ig-hotspot', `<span class="ig-hs-icon">${spot.icon}</span><span class="ig-hs-lbl">${spot.label}</span>`);
-          btn.type = 'button';
-          btn.dataset.hotspot = spot.id;
-          btn.style.left = `${(spot.x * 100).toFixed(1)}%`;
-          btn.style.top = `${(spot.y * 100).toFixed(1)}%`;
-          btn.setAttribute('aria-label', spot.label);
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            dispatch({ type: 'pickHotspot', hotspotId: spot.id });
-          });
-          hotspotsEl.appendChild(btn);
-          hotspotNodes.set(spot.id, btn);
-        }
-
         // Äkta anden (visas & skjuts i fas 'shoot')
         spiritBtn = el('button', 'ig-actor real ig-revealed-spirit');
         spiritBtn.type = 'button';
@@ -267,28 +505,55 @@ export function mount(ctx) {
         spiritBtn.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
           const cur = getState();
-          shootDart(cur.spiritPos.x, cur.spiritPos.y, cur.phase === 'shoot');
+          const sp = cover.toStage(cur.spiritPos.x, cur.spiritPos.y);
+          shootDart(sp.x, sp.y, cur.phase === 'shoot');
           dispatch({ type: 'tapSpirit' });
         });
         actorsEl.appendChild(spiritBtn);
 
-        stageEl.append(hotspotsEl, actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, toastEl, bubbleEl);
+        stageEl.append(svgEl, actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, toastEl, bubbleEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');
         sendFill = send.querySelector('i');
         view.stageEl = stageEl;
+
+        // Läs av verklig naturalWidth/naturalHeight om bilden laddar i webbläsare
+        const probe = new Image();
+        probe.onload = () => {
+          if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+            imgW = probe.naturalWidth;
+            imgH = probe.naturalHeight;
+            syncCover();
+          }
+        };
+        probe.src = assetUrl('instagram-bg.webp');
+
+        syncCover();
+        const onResize = () => syncCover();
+        window.addEventListener('resize', onResize);
+        window.addEventListener('orientationchange', onResize);
+        if (typeof ResizeObserver === 'function') {
+          ro = new ResizeObserver(onResize);
+          ro.observe(stageEl);
+        }
+        view.cleanup = () => {
+          window.removeEventListener('resize', onResize);
+          window.removeEventListener('orientationchange', onResize);
+          ro?.disconnect();
+        };
+
         ctx.audio.playSpiritVoice?.('talk', { delay: 0.15 });
         view.onRestart = () => {
           ctx.audio.playSpiritVoice?.('talk', { delay: 0.15 });
         };
 
         stageEl.addEventListener('pointerdown', (e) => {
-          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-hotspot')) return;
+          if (e.target.closest?.('.ig-actor') || e.target.closest?.('.ig-obj')) return;
           const r = stageEl.getBoundingClientRect();
-          const nx = r.width ? (e.clientX - r.left) / r.width : 0.5;
-          const ny = r.height ? (e.clientY - r.top) / r.height : 0.5;
-          shootDart(nx, ny, false);
+          const px = r.width ? e.clientX - r.left : (stageEl.clientWidth || 390) * 0.5;
+          const py = r.height ? e.clientY - r.top : (stageEl.clientHeight || 700) * 0.5;
+          shootDart(px, py, false);
           dispatch({ type: 'miss' });
         });
       },
@@ -296,33 +561,37 @@ export function mount(ctx) {
         try {
           const w = stageEl.clientWidth || window.innerWidth || 390;
           const h = stageEl.clientHeight || window.innerHeight || 700;
-          const rd = IG_ROUNDS[s.round] || IG_ROUNDS[0];
+          if (w !== cover.stageW || h !== cover.stageH) syncCover();
+          const rd = s.rounds[s.round] || s.rounds[0];
 
-          // Hotspots synliga i 'riddle', dolda i 'shoot'
-          hotspotsEl.hidden = s.phase !== 'riddle';
+          // SVG-konturer aktiva i 'riddle', nedtonade (pointer-events: none) i 'shoot'
+          svgEl.classList.toggle('shoot', s.phase !== 'riddle');
           for (const spot of IG_HOTSPOTS) {
-            const btn = hotspotNodes.get(spot.id);
-            if (!btn) continue;
-            btn.classList.toggle('shake', s.wrongHotspot === spot.id && s.wrongT > 0);
-            btn.classList.toggle('flash-gold', s.flashHotspot === spot.id && s.flashT > 0);
-            btn.classList.toggle('help-target', s.help && s.phase === 'riddle' && rd.target === spot.id);
+            const node = objNodes.get(spot.id);
+            if (!node) continue;
+            node.g.classList.toggle('is-wrong', s.wrongHotspot === spot.id && s.wrongT > 0);
+            node.g.classList.toggle('is-flash', s.flashHotspot === spot.id && s.flashT > 0);
+            node.g.classList.toggle('is-help', Boolean(s.help && s.phase === 'riddle' && rd && rd.target === spot.id));
           }
 
-          // Avslöjad ande i 'shoot'
+          // Avslöjad ande exakt på objektets bildkoordinat (object-fit: cover-kompenserad)
           spiritBtn.hidden = s.phase !== 'shoot';
           if (s.phase === 'shoot') {
+            const sp = cover.toStage(s.spiritPos.x, s.spiritPos.y);
+            const sx = Math.max(46, Math.min(w - 46, sp.x));
+            const sy = Math.max(64, Math.min(h - 90, sp.y));
             const bob = Math.sin(s.t * 4.2) * 5;
-            spiritBtn.style.transform = `translate3d(${(s.spiritPos.x * w - 48).toFixed(1)}px, ${(s.spiritPos.y * h - 48 + bob).toFixed(1)}px, 0) scale(1.18)`;
+            spiritBtn.style.transform = `translate3d(${(sx - 48).toFixed(1)}px, ${(sy - 48 + bob).toFixed(1)}px, 0) scale(1.18)`;
             const mood = s.spiritMoodT > 0 ? s.spiritMood : 'shock';
             const wantSrc = assetUrl(spiritPoseName(mood));
             const imgEl = spiritBtn.querySelector('img');
             if (imgEl && imgEl.getAttribute('src') !== wantSrc) imgEl.setAttribute('src', wantSrc);
           }
 
-          // Endast EN ren, luftig gåtbubbla åt gången
+          // Endast EN ren, lättläst gåtbubbla åt gången
           if (bubbleEl) {
             if (s.phase === 'riddle') {
-              bubbleEl.innerHTML = `<span class="ig-riddle-who">@swish_anden · ${s.round + 1}/${IG_ROUNDS.length}</span><span class="ig-riddle-txt">${rd.riddle}</span>`;
+              bubbleEl.innerHTML = `<span class="ig-riddle-who">@swish_anden · ${s.round + 1}/${s.rounds.length}</span><span class="ig-riddle-txt">${rd.riddle}</span>`;
               bubbleEl.classList.remove('shoot');
             } else {
               bubbleEl.innerHTML = `<span class="ig-riddle-who">🎯 Avslöjad!</span><span class="ig-riddle-txt">Tryck på anden för att skjuta glöggpilen!</span>`;
@@ -345,8 +614,16 @@ export function mount(ctx) {
           }
           if (fxEl) {
             fxEl.innerHTML =
-              s.glitter.map((g) => `<div class="ig-glitter" style="left:${(g.x * 100).toFixed(1)}%;top:${(g.y * 100).toFixed(1)}%;opacity:${(1 - g.t / 0.55).toFixed(2)}"></div>`).join('') +
-              s.fx.map((f) => `<div class="ig-fx-item${f.combo ? ' ig-combo' : ''}" style="left:${(f.x * 100).toFixed(1)}%;top:${(f.y * 100 - 8 - f.t * 6).toFixed(1)}%;opacity:${(1 - f.t / 0.85).toFixed(2)}">${f.txt}</div>`).join('');
+              s.glitter.map((g) => {
+                const gp = cover.toStage(g.x, g.y);
+                return `<div class="ig-glitter" style="left:${gp.x.toFixed(1)}px;top:${gp.y.toFixed(1)}px;opacity:${(1 - g.t / 0.55).toFixed(2)}"></div>`;
+              }).join('') +
+              s.fx.map((f) => {
+                const fp = cover.toStage(f.x, f.y);
+                const fxX = Math.max(76, Math.min(w - 76, fp.x));
+                const fxY = Math.max(84, fp.y - 28 - f.t * 36);
+                return `<div class="ig-fx-item${f.combo ? ' ig-combo' : ''}" style="left:${fxX.toFixed(1)}px;top:${fxY.toFixed(1)}px;opacity:${(1 - f.t / 0.85).toFixed(2)}">${f.txt}</div>`;
+              }).join('');
           }
         } catch (err) {
           showErr(stageEl, err);
