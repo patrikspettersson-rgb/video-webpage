@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 17:37 CET
+- **Senast uppdaterad:** 2026-12-23 18:18 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `22c66e0` — ORDER #013: 2.5D Pixar-ande + gyro-stråle, Narnia-temaord, Instagram-gåtor, fasta Candy-isblock & 1-lagers Swish
+- **Senaste commit:** `c10d2bc` — ORDER #014: Lycka/Livslust/Leenden, stabil AR-radar + smyg, gyro-sänkning -> Swish-utbrytning & tydlig Pixie-röst
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #013 (2.5D Pixar-ande + gyro-fångststråle, renare Narnia, klurigare Instagram, fasta 2x2 Candy-isblock & 1-lagers Swish — 22c66e0)
+- **Senaste hanterade order:** ORDER #014 (Lycka/Livslust/Leenden, stabil AR-radar + smygmekanik, gyro-sänkning -> Swish-utbrytning & tydlig Pixie-röst i audio + Instagram — c10d2bc)
 
 ## Fas-checklista (enligt SPEC.md)
 
