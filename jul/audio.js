@@ -20,6 +20,7 @@ export class AudioDirector {
     this.muted = false;
     this.mode = 'off'; // 'off' | 'calm' | 'chase'
     this.sag = 0; // 0..1 (Spotify: låg = varmt, hög = dämpat/svajigt)
+    this.puzzleDucked = false;
     this.tracks = {};
   }
 
@@ -32,6 +33,9 @@ export class AudioDirector {
       this.master = c.createGain();
       this.master.gain.value = this.muted ? 0 : 0.9;
       this.master.connect(c.destination);
+      this.musicBus = c.createGain();
+      this.musicBus.gain.value = this.puzzleDucked ? 0.7 : 1.0;
+      this.musicBus.connect(this.master);
       this.sfxGain = c.createGain();
       this.sfxGain.gain.value = 0.8;
       this.sfxGain.connect(this.master);
@@ -40,11 +44,11 @@ export class AudioDirector {
       this.calmFilter.type = 'lowpass';
       this.calmFilter.frequency.value = 20000;
       this.calmFilter.Q.value = 0.7;
-      this.calmFilter.connect(this.master);
+      this.calmFilter.connect(this.musicBus);
       for (const k of KEYS) {
         const gain = c.createGain();
         gain.gain.value = 0;
-        gain.connect(k === 'calm' ? this.calmFilter : this.master);
+        gain.connect(k === 'calm' ? this.calmFilter : this.musicBus);
         const t = (this.tracks[k] = { gain, buf: null, src: null, a: null, routed: false, failed: false });
         // Primärt: avkodad buffer => sömlös loop. Reserv: <audio loop>.
         fetch(this.urls[k])
@@ -196,6 +200,118 @@ export class AudioDirector {
   _fx_klonk(t) { this._tone('square', 180, 90, t, 0.25, 0.35); this._tone('sine', 1100, 700, t, 0.4, 0.14); this._noise(t, 0.06, 0.3, 1200); }
   _fx_zoom(t) { this._noise(t, 0.6, 0.18, 800); this._tone('sawtooth', 200, 900, t, 0.6, 0.08); }
   _fx_lock(t) { this._tone('square', 120, 60, t, 0.35, 0.45); this._tone('sine', N(79), N(79), t + 0.05, 0.6, 0.2); }
+  /** Dämpar musiken ~30 % (0.5 s ramp) i tankespelen (Inställningar, Candy Crush, Swish). */
+  setPuzzleDucking(active) {
+    this.puzzleDucked = Boolean(active);
+    if (!this.ctx || !this.musicBus) return;
+    const now = this.ctx.currentTime;
+    this.musicBus.gain.cancelScheduledValues(now);
+    this.musicBus.gain.setValueAtTime(this.musicBus.gain.value, now);
+    this.musicBus.gain.linearRampToValueAtTime(this.puzzleDucked ? 0.7 : 1.0, now + 0.5);
+  }
+
+  /** Formantfiltrerad Pixie-/Nisse-röst i Web Audio (100 % iOS-säker, ingen speechSynthesis). */
+  _pixieSyllable(t, f0, f1, dur, vol = 0.22, formant = 1800, vib = 0) {
+    const c = this.ctx;
+    const osc = c.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
+
+    const sub = c.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(f0 * 2.02, t);
+    sub.frequency.exponentialRampToValueAtTime(Math.max(120, f1 * 2.02), t + dur);
+
+    if (vib > 0) {
+      const lfo = c.createOscillator();
+      const lg = c.createGain();
+      lfo.frequency.value = vib;
+      lg.gain.value = f0 * 0.055;
+      lfo.connect(lg).connect(osc.frequency);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.04);
+    }
+
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(formant, t);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(400, formant * 1.18), t + dur);
+    bp.Q.value = 3.2;
+
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.018, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    osc.connect(bp);
+    sub.connect(bp);
+    bp.connect(g).connect(this.sfxGain);
+    osc.start(t);
+    sub.start(t);
+    osc.stop(t + dur + 0.04);
+    sub.stop(t + dur + 0.04);
+  }
+
+  playSpiritVoice(type = 'talk', opts = {}) {
+    if (!this.ctx || this.muted) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const t = this.ctx.currentTime + (opts.delay || 0);
+    if (type === 'laugh') {
+      // Studsande 4-stavigt "hi-hi-hiii!"-skratt + kort magiskt glitter-eko
+      const notes = [[680, 920, 0.085], [760, 1040, 0.085], [840, 1180, 0.095], [960, 1340, 0.19]];
+      let off = 0;
+      notes.forEach(([f0, f1, d], idx) => {
+        this._pixieSyllable(t + off, f0, f1, d, 0.26, 2100 + idx * 140, 14);
+        off += d + 0.025;
+      });
+      this._tone('sine', 1860, 2480, t + off - 0.06, 0.22, 0.07);
+    } else if (type === 'shock' || type === 'hit') {
+      // Snärtigt komiskt "oij!" / "aj!"-pip med uppåtgående pitch-ryck
+      this._pixieSyllable(t, 640, 1380, 0.13, 0.3, 2400, 18);
+      this._pixieSyllable(t + 0.08, 980, 720, 0.09, 0.16, 1950, 0);
+    } else if (type === 'shiver') {
+      // Dallrande "brrr!"-ljud med snabb pitch-modulering i isskölden
+      for (let i = 0; i < 6; i++) {
+        this._pixieSyllable(t + i * 0.048, 520 + (i % 2) * 110, 480 + (i % 2) * 90, 0.045, 0.2, 1650, 28);
+      }
+    } else if (type === 'dizzy') {
+      // Yrt, svajande "whoooa..." i kassaskåpet
+      this._pixieSyllable(t, 920, 540, 0.48, 0.24, 1700, 9);
+      this._pixieSyllable(t + 0.16, 740, 480, 0.36, 0.14, 1500, 11);
+    } else if (type === 'escape') {
+      // Kaxigt stigande svish-skratt när anden pilar iväg
+      this._pixieSyllable(t, 620, 1120, 0.09, 0.24, 2100, 12);
+      this._pixieSyllable(t + 0.09, 820, 1640, 0.24, 0.26, 2500, 16);
+      this._noise(t + 0.08, 0.22, 0.12, 3200);
+    } else {
+      // 'talk': 3–5 korta melodiösa Pixie-stavelser (Animal Crossing-känsla)
+      const count = opts.syllables || 4;
+      const base = [640, 760, 700, 860, 780];
+      for (let i = 0; i < count; i++) {
+        const f0 = base[i % base.length] + ((Math.random() - 0.5) * 90);
+        const f1 = f0 * (i === count - 1 ? 1.24 : 1.08);
+        this._pixieSyllable(t + i * 0.075, f0, f1, 0.062, 0.2, 1850 + (i % 3) * 180, 10);
+      }
+    }
+  }
+
+  /** Stigande musikalisk klock-/marimbaskala för Candy Crush-kaskadsteg 1, 2, 3, 4+. */
+  playCandyCombo(step = 1) {
+    if (!this.ctx || this.muted) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const scale = [72, 74, 76, 79, 81, 84, 86, 88];
+    const idx = Math.max(0, Math.min(scale.length - 1, step - 1));
+    const t = this.ctx.currentTime;
+    const freq = N(scale[idx]);
+    this._tone('triangle', freq, freq, t, 0.34, 0.26);
+    this._tone('sine', freq * 2, freq * 2, t, 0.24, 0.12);
+    if (step >= 3) {
+      const fifth = N(scale[Math.min(scale.length - 1, idx + 2)]);
+      this._tone('sine', fifth, fifth, t + 0.04, 0.32, 0.14);
+    }
+  }
+
   _fx_fanfare(t) {
     [72, 76, 79, 84, 79, 84, 88].forEach((m, i) => {
       this._tone('triangle', N(m), N(m), t + i * 0.13, 0.5, 0.25);

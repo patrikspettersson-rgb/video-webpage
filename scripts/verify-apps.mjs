@@ -193,7 +193,7 @@ await test('Jul-OS -> Instagram: ikon-klick, routing, CSS pointer-events, DOM-an
   assert(!app.el.querySelector('.ig-frost'), 'ingen Skuggbannad-frost i DOM');
   const actors = app.el.querySelectorAll('.ig-actor');
   assert(actors.length >= 3, 'spawnade DOM-andar (äkta + decoys)');
-  assert(app.el.querySelector('.ig-actor.real img')?.getAttribute('src')?.includes('swish-spirit.webp'), 'äkta ande använder swish-spirit.webp');
+  assert(app.el.querySelector('.ig-actor.real img')?.getAttribute('src')?.includes('swish-spirit-'), 'äkta ande använder ny alpha-WebP-pose (swish-spirit-*)');
   assert(app.el.querySelector('.ig-actor.decoy img')?.getAttribute('src')?.includes('instagram-decoy.webp'), 'decoy använder instagram-decoy.webp');
   const t0 = app.getState().time;
   pump(30);
@@ -253,7 +253,8 @@ await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skad
   assert(cells.length === 36, '36 brickor (6x6)');
   assert(board.style.touchAction === 'none' && board.style.userSelect === 'none', 'touch-action:none & user-select:none på brädet');
   assert(h.app.el.querySelector('.cc-spirit-box'), 'Swish-anden i issköld ovanför brädet');
-  assert(h.app.getState().hp === 6 && h.app.getState().moves === 9, '6 HP och 9 drag vid start');
+  assert(h.app.getState().hp === 6 && h.app.getState().moves === 10, '6 HP och 10 drag vid start');
+  assert(h.app.el.querySelector('.spirit-actor')?.style.pointerEvents === 'none', 'spirit-actor har pointer-events: none');
 
   // 1) Ogiltigt svep -> studsar tillbaka utan att förbruka drag
   let invA = -1, invB = -1;
@@ -268,7 +269,7 @@ await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skad
   click(cells[invA], 'pointermove', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
   click(cells[invA], 'pointerup', { clientX: 100 + idc * 30, clientY: 100 + idr * 30, pointerId: 1 });
   pump(2);
-  assert(h.app.getState().moves === 9 && h.app.getState().busy === false, 'ogiltigt svep sparar drag och låser ej');
+  assert(h.app.getState().moves === 10 && h.app.getState().busy === false, 'ogiltigt svep sparar drag och låser ej');
 
   // 2) Giltigt swipe/drag -> kaskad sänker HP och återställer busy === false
   const mv0 = eng.bestMove(h.app.getState().grid);
@@ -280,11 +281,11 @@ await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skad
   click(cells[a0], 'pointerup', { clientX: 100 + dc0 * 30, clientY: 100 + dr0 * 30, pointerId: 2 });
   await new Promise((r) => setTimeout(r, 950));
   pump(2);
-  assert(h.app.getState().moves === 8 && h.app.getState().hp < 6 && h.app.getState().busy === false, 'giltigt svep sänker HP och släpper busy');
+  assert(h.app.getState().moves === 9 && h.app.getState().hp < 6 && h.app.getState().busy === false, 'giltigt svep sänker HP och släpper busy');
 
   // 3) Spela vidare tills vinst (hp <= 0)
   let guard = 0;
-  while (h.app.getState().status === 'play' && guard++ < 12) {
+  while (h.app.getState().status === 'play' && guard++ < 14) {
     const s = h.app.getState();
     const mv = eng.bestMove(s.grid);
     if (!mv) break;
@@ -307,7 +308,7 @@ await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skad
 
   // 4) Förlust vid moves === 0 && hp > 0 + ren omstart
   const l = await open('candycrush');
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 10; i++) {
     const g0 = eng.ensurePlayable(l.app.getState().grid).grid;
     if (g0 !== l.app.getState().grid) l.app.dispatch({ type: 'shuffled', grid: g0 });
     const mv = eng.bestMove(l.app.getState().grid);
@@ -318,47 +319,63 @@ await test('Candy Crush: 6×6-bräde, direkt swipe/drag, studs, kaskad + HP-skad
   assert(l.app.getState().status === 'lose' && l.app.getState().moves === 0 && l.app.getState().hp > 0, 'förlust vid moves === 0 && hp > 0');
   click(l.app.el.querySelector('.overlay button'));
   pump(2);
-  assert(l.app.getState().status === 'play' && l.app.getState().hp === 6 && l.app.getState().moves === 9, 'ren omstart');
+  assert(l.app.getState().status === 'play' && l.app.getState().hp === 6 && l.app.getState().moves === 10, 'ren omstart');
   finish(l);
 });
 
-// ---------------------------------------------------------------- Inställningar
-await test('Inställningar: mount, reglage, hand, vinst, förlust/omstart', async () => {
+// ---------------------------------------------------------------- Inställningar (3 delmål, ingen 20s-timer)
+await test('Inställningar: 3 låsbara delmål, spökhand (utan reset), Nisse-hjälp & ande', async () => {
   const h = await open('settings');
-  const eng = h.mod;
   const rows = h.app.el.querySelectorAll('.sw-row');
   assert(rows.length === 5 && h.app.el.querySelector('.tog.lever'), '5 mässingsreglage');
-  // hand-sabotage (efter 10 s) + klick på handen
-  pump(11 * 60, 16);
-  const hand = h.app.el.querySelector('.hand-img');
-  click(hand, 'pointerdown');
-  pump(2);
-  // lös: minsta klickmängd
-  let n = 0;
-  while (h.app.getState().status === 'play' && n++ < 8) {
-    const set = eng.solveSet(h.app.getState().sw);
-    if (!set || !set.length) break;
-    click(rows[set[0]]); pump(2);
-  }
-  assert(h.app.getState().status === 'win', 'vinst (status=' + h.app.getState().status + ')');
+  assert(h.app.el.querySelector('.spirit-actor')?.style.pointerEvents === 'none', 'ande har pointer-events: none');
+  assert(!h.app.el.textContent.includes('FABRIKSÅTERSTÄLLNING'), 'ingen stressande 20s-timer');
+
+  // Vänta 25 s -> ska ALDRIG bli fabriksåterställning
+  pump(25 * 60, 16);
+  assert(h.app.getState().status === 'play', 'ingen Game Over-timer i Inställningar');
+
+  // Delmål 1/3: Flygplansläge -> AV -> låser sig
+  click(rows[0]); pump(2);
+  assert(h.app.getState().locked[0] === true && h.app.getState().milestone === 1, 'Delmål 1/3 låst -> Delmål 2/3 aktivt');
+
+  // Delmål 2/3: Bluetooth PÅ -> tänder både Bluetooth + Wi-Fi -> spökhanden dyker upp!
+  click(rows[1]); pump(2);
+  assert(h.app.getState().sw[1] === 1 && h.app.getState().sw[2] === 1, 'Bluetooth växlar både Bluetooth och Wi-Fi');
+  assert(h.app.getState().hand !== null, 'spökhanden smyger in när Wi-Fi slås på');
+
+  // Om handen når fram stänger den Wi-Fi utan Game Over
+  pump(120, 16);
+  assert(h.app.getState().status === 'play' && h.app.getState().sw[2] === 0, 'handen stänger Wi-Fi utan Game Over');
+
+  // Slå på Wi-Fi igen och knäpp bort handen -> Delmål 2/3 låser sig!
+  click(rows[2]); pump(2);
+  assert(h.app.getState().hand !== null, 'spökhanden kommer tillbaka');
+  click(h.app.el.querySelector('.hand-wrap'), 'pointerdown'); pump(2);
+  assert(h.app.getState().locked[1] && h.app.getState().locked[2] && h.app.getState().milestone === 2, 'Delmål 2/3 låst efter handknäpp');
+
+  // Delmål 3/3: Swish-kanal PÅ -> tänder både Swish-kanal + Julfrid -> Vinst!
+  click(rows[3]); pump(2);
+  assert(h.app.getState().status === 'win', 'Delmål 3/3 låser Julfriden -> vinst');
   await settle();
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);
-  const l = await open('settings');
-  let k = 0; while (l.app.getState().status === 'play' && k++ < 3000) pump(1, 16);
-  assert(l.app.getState().status === 'lose', 'fabriksåterställning efter 20 s');
-  pump(2);
-  click(l.app.el.querySelector('.overlay button'));
-  pump(2);
-  assert(l.app.getState().status === 'play' && l.app.getState().t < 1, 'omstart');
-  finish(l);
+
+  // Nisse-hjälp efter 10 klick på samma delmål
+  const n = await open('settings');
+  const nrows = n.app.el.querySelectorAll('.sw-row');
+  click(nrows[0]); pump(2); // till Delmål 2/3
+  for (let k = 0; k < 10; k++) { click(nrows[2]); pump(1); }
+  assert(!n.app.el.querySelector('.nisse').hidden, 'Nisse-hjälp tänds efter 10 klick på samma delmål');
+  finish(n);
 });
 
 // ---------------------------------------------------------------- Swish
-await test('Swish: mount, 2-lagers kugghjul, låspinne, drag, vinst, omstart', async () => {
+await test('Swish: 2-lagers kugghjul, live koppling, smart auto-val vid låspinne, drag, vinst', async () => {
   const h = await open('swish');
   const { app } = h;
   const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/swish-engine.js')).href);
+  assert(app.el.querySelector('.sw-coupling')?.textContent.includes('Aktiv:'), 'live kopplingsindikator visas');
 
   // Lager 1: lös via dispatch/knappar
   let guard = 0;
@@ -371,7 +388,7 @@ await test('Swish: mount, 2-lagers kugghjul, låspinne, drag, vinst, omstart', a
   pump(70); // ~1.1 s zoom
   assert(app.getState().layer === 1 && !app.getState().zooming, 'Lager 2 aktivt efter zoom');
 
-  // Lager 2: vrid ring 0 till kl. 12, lås pinne, testa spärr på låst ring, lös övriga 2
+  // Lager 2: vrid ring 0 till kl. 12, lås pinne, smart auto-val -> ring 1, lös övriga 2
   while (app.getState().rings[0] !== 0 && guard++ < 30) {
     app.dispatch({ type: 'turn', ring: 0, dir: -1 });
     pump(1);
@@ -379,6 +396,8 @@ await test('Swish: mount, 2-lagers kugghjul, låspinne, drag, vinst, omstart', a
   click(app.el.querySelector('.sw-pin-btn'));
   pump(1);
   assert(app.getState().pinnedRing === 0, 'låspinne låst via UI-knapp');
+  assert(app.getState().selectedRing !== 0, 'smart auto-val hoppar till olåst ring');
+  assert(app.el.querySelector('.sw-pin-btn').textContent.includes('Lossa Yttre'), 'knapp visar Lossa Yttre');
   app.dispatch({ type: 'turn', ring: 0, dir: 1 });
   assert(app.getState().rings[0] === 0 && app.getState().shakeRing === 0, 'låst ring skakar utan att vridas');
 
@@ -407,6 +426,13 @@ await test('Swish: mount, 2-lagers kugghjul, låspinne, drag, vinst, omstart', a
   pump(2);
   assert(!r.app.el.querySelector('.nisse').hidden, 'Nisse-hjälp tänds efter 14 vrid');
   finish(r);
+
+  // AudioDirector API-kontroll (playSpiritVoice, setPuzzleDucking, playCandyCombo)
+  const audioMod = await import(pathToFileURL(path.join(ROOT, 'jul/audio.js')).href);
+  const ad = new audioMod.AudioDirector('xmas-calm.mp3');
+  assert(typeof ad.playSpiritVoice === 'function', 'AudioDirector.playSpiritVoice finns');
+  assert(typeof ad.setPuzzleDucking === 'function', 'AudioDirector.setPuzzleDucking finns');
+  assert(typeof ad.playCandyCombo === 'function', 'AudioDirector.playCandyCombo finns');
 });
 
 // ---------------------------------------------------------------- slutrapport

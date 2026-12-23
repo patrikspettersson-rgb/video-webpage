@@ -114,8 +114,16 @@ for (const pinTarget of [0, 1, 2]) {
   assert.deepEqual(s.rings, [1, 1, 4], 'Ring 0 kan vridas igen efter lossning');
   // Flytta pinne till ring 1 efter att ha vridit tillbaka
   reduceSwish(s, { type: 'turn', ring: 0, dir: -1 });
+  s.selectedRing = 1;
   reduceSwish(s, { type: 'pin', ring: 1 });
   assert.equal(s.pinnedRing, 1, 'Pinnen kan flyttas till ring 1');
+  assert.notEqual(s.selectedRing, 1, 'Smart auto-val hoppar automatiskt till nästa olåsta ring');
+
+  // Försök välja den låsta ringen -> behåller olåst selectedRing + notice + shake
+  const prevSel = s.selectedRing;
+  reduceSwish(s, { type: 'selectRing', ring: 1 });
+  assert.equal(s.selectedRing, prevSel, 'Val av låst ring byter inte bort aktiv olåst ring');
+  assert.equal(s.shakeRing, 1, 'Låst ring skakar vid valförsök');
 }
 
-console.log('✔ Swish 2-lagers kassaskåp: Lager 1 (<=9 snäpp), Lager 2 paritet (udda utan pinne), universalitet (alla 3 pinnval <=6 vrid) & lås/loss-pinne OK.');
+console.log('✔ Swish 2-lagers kassaskåp: Lager 1 (<=9 snäpp), Lager 2 paritet (udda utan pinne), universalitet (<=6 vrid), smart auto-val & lås/loss-pinne OK.');

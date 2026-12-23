@@ -159,7 +159,17 @@ export function reduceSwish(s, a) {
   }
 
   if (a.type === 'selectRing') {
-    if (a.ring >= 0 && a.ring <= 2) s.selectedRing = a.ring;
+    if (a.ring >= 0 && a.ring <= 2) {
+      if (s.layer === 1 && s.pinnedRing === a.ring) {
+        s.shakeRing = a.ring;
+        s.shakeTimer = 0.45;
+        s.notice = '🔒 Låst vid kl. 12 — lossa pinnen för att vrida';
+        s.noticeTimer = 2.2;
+        events.push({ type: 'sfx', name: 'hurt' });
+      } else {
+        s.selectedRing = a.ring;
+      }
+    }
     return { state: s, events };
   }
 
@@ -211,7 +221,12 @@ export function reduceSwish(s, a) {
     if (target >= 0 && target <= 2 && s.rings[target] === 0) {
       s.pinnedRing = target;
       s.turnsNoPin = 0;
-      s.notice = `Ring ${target + 1} låst med pinnen!`;
+      // Smart auto-val: hoppa över till nästa olåsta ring om aktiva ringen låstes
+      if (s.selectedRing === target) {
+        const nextUnlocked = [0, 1, 2].find((idx) => idx !== target);
+        if (nextUnlocked !== undefined) s.selectedRing = nextUnlocked;
+      }
+      s.notice = `🔒 Ring ${target + 1} låst vid kl. 12!`;
       s.noticeTimer = 1.6;
       events.push({ type: 'sfx', name: 'snap' });
       events.push({ type: 'sfx', name: 'klonk' });

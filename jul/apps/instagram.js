@@ -11,6 +11,7 @@
  */
 import { createApp } from './common.js';
 import { rand, el, assetUrl } from '../util.js';
+import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 
 const CHAT = [
   ['@tomten', 'Live från nissens verkstad! 🔥'], ['@nisse', 'Den äkta blinkar med vänster öga!'],
@@ -117,6 +118,7 @@ export function mount(ctx) {
           if (a.type === 'tick') {
             const dt = a.dt * (s.slow > 0 ? 0.25 : 1);
             s.t += a.dt;
+            if (s.spiritMoodT > 0) s.spiritMoodT = Math.max(0, s.spiritMoodT - a.dt);
             s.slow = Math.max(0, s.slow - a.dt);
             s.time -= dt;
             for (const e of [s.real, ...s.clones]) {
@@ -141,7 +143,10 @@ export function mount(ctx) {
             ctx.audio.sfx('dart');
             if (a.real) {
               s.hits++; s.streak++;
+              s.spiritMood = s.hits >= 5 ? 'dizzy' : 'shock';
+              s.spiritMoodT = 0.65;
               ctx.audio.sfx('glitter');
+              ctx.audio.playSpiritVoice?.(s.hits >= 5 ? 'dizzy' : 'hit');
               s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: '✨ ' + s.hits + '/5' });
               if (s.streak >= 2) {
                 s.slow = 1.6;
@@ -205,6 +210,7 @@ export function mount(ctx) {
         });
 
         view.buildActors = (s) => {
+          preloadSpiritPoses();
           builtLayoutId = s.layoutId;
           actorsEl.innerHTML = '';
           actorNodes = [];
@@ -214,7 +220,7 @@ export function mount(ctx) {
             b.dataset.real = real ? '1' : '0';
             b.dataset.idx = String(idx);
             b.setAttribute('aria-label', real ? 'Äkta ande' : 'Klon');
-            b.innerHTML = `<img src="${assetUrl(real ? 'swish-spirit.webp' : 'instagram-decoy.webp')}" alt="" draggable="false">`;
+            b.innerHTML = `<img src="${assetUrl(real ? spiritPoseName('idle') : 'instagram-decoy.webp')}" alt="" draggable="false">`;
             b.addEventListener('pointerdown', (e) => {
               e.stopPropagation();
               const cur = getState();
@@ -239,6 +245,12 @@ export function mount(ctx) {
             if (!ent) continue;
             const bob = Math.sin(s.t * 3.2 + (ent.phase || 0)) * 6;
             item.node.style.transform = `translate3d(${(ent.x * w - 48).toFixed(1)}px, ${(ent.y * h - 48 + bob).toFixed(1)}px, 0)`;
+            if (item.real) {
+              const mood = s.spiritMoodT > 0 ? s.spiritMood : (Math.sin(s.t * 1.3) > 0.2 ? 'laugh' : 'idle');
+              const wantSrc = assetUrl(spiritPoseName(mood));
+              const imgEl = item.node.querySelector('img');
+              if (imgEl && imgEl.getAttribute('src') !== wantSrc) imgEl.setAttribute('src', wantSrc);
+            }
             item.node.classList.toggle('help-real', !!(s.help && item.real));
             item.node.classList.toggle('help-decoy', !!(s.help && !item.real));
           }

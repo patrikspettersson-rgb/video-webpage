@@ -77,6 +77,7 @@ export function drawSprite(g, name, x, y, size, t = 0, opt = {}) {
   g.beginPath(); g.arc(0, 0, size * 1.7, 0, 7); g.fill();
   g.rotate(rot);
   if (opt.flip) g.scale(-1, 1);
+  if (opt.sx || opt.sy) g.scale(opt.sx ?? 1, opt.sy ?? 1);
   g.globalCompositeOperation = opt.blend ?? 'screen';
   if (opt.round) { g.beginPath(); g.arc(0, 0, Math.min(w, h) / 2, 0, 7); g.clip(); }
   g.drawImage(im, -w / 2, -h / 2, w, h);
@@ -84,9 +85,17 @@ export function drawSprite(g, name, x, y, size, t = 0, opt = {}) {
   return true;
 }
 
-/** Swish-anden: äkta WebP-sprite, ritad SVG-figur som reserv. */
+/** Swish-anden: äkta alpha-WebP-sprite (normal blend), ritad SVG-figur som reserv. */
 export function drawSpiritArt(g, x, y, r, t, opt = {}) {
-  const ok = drawSprite(g, 'swish-spirit.webp', x, y - r * 0.1, r * 1.5, t, { alpha: opt.alpha, glow: opt.color });
+  const pose = opt.pose || 'swish-spirit-idle.webp';
+  const ok = drawSprite(g, pose, x, y - r * 0.1, r * 1.5, t, {
+    alpha: opt.alpha,
+    glow: opt.color,
+    blend: 'source-over',
+    flip: opt.flip,
+    sx: opt.sx,
+    sy: opt.sy,
+  });
   if (!ok) drawSpirit(g, x, y, r, t, opt);
 }
 

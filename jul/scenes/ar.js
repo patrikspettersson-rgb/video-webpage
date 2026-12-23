@@ -1,6 +1,7 @@
 /** Scen 4 — Akt 1: AR-jakten i rummet (5 glöggpilsträffar) + 4.1 Ansiktszoom. */
 import { shortestAngleDiff } from '../../ar-test/sensors.js';
 import { el, fullCanvas, drawSpiritArt, Particles, Snow, shake, clamp, rand } from '../util.js';
+import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 
 const FOV_X = 64;
 const LINES = ['Ajaj! Sikta bättre!', 'Hallå, jag är INTE Swish-anden!', 'Glögg i ögat! Leta rätt på anden istället!'];
@@ -38,10 +39,11 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   root.append(hud, hint);
   ctx.stage.appendChild(root);
 
+  preloadSpiritPoses();
   const parts = new Particles();
   const snow = new Snow(40);
   const detector = createFaceDetector();
-  const sp = { yaw: 0, pitch: 5, ty: 40, tp: 5, t: 0, hit: 0, dizzy: 0, hitCooldown: 0 };
+  const sp = { yaw: 0, pitch: 5, ty: 40, tp: 5, t: 0, hit: 0, dizzy: 0, hitCooldown: 0, squash: 0 };
   const darts = [];
   let hits = 0, freeze = null, bubble = null, ended = false, last = performance.now(), raf = 0, lineIdx = 0, started = false;
   let frozenCv = null;
@@ -119,11 +121,13 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
 
   function onHit(p) {
     hits++;
+    sp.squash = 0.55;
     hud.querySelector('.hc').textContent = `Träff ${hits}/5`;
     parts.burst(p.x, p.y, 70, { up: 120 });
     ctx.audio.sfx('glitter'); ctx.audio.sfx('boom');
+    ctx.audio.playSpiritVoice?.('hit');
     shake(root);
-    if (hits >= 5) { sp.dizzy = 2.2; ctx.audio.sfx('chime', 4); hint.remove(); }
+    if (hits >= 5) { sp.dizzy = 2.2; ctx.audio.sfx('chime', 4); ctx.audio.playSpiritVoice?.('dizzy', { delay: 0.2 }); hint.remove(); }
     else { sp.hitCooldown = 1.85; relocate(); }
   }
 
@@ -158,6 +162,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     last = now;
     sensors.update(dt);
     sp.t += dt;
+    if (sp.squash > 0) sp.squash = Math.max(0, sp.squash - dt);
     const { g, w, h } = cv;
     g.clearRect(0, 0, w, h);
     if (!isCam()) room(sp.t); else if (!frozenCv) { g.fillStyle = '#0003'; g.fillRect(0, 0, w, h); }
@@ -168,7 +173,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       const p = project(sp.yaw, sp.pitch);
       const x = p.x + (w / 2 - p.x) * k + Math.sin(sp.t * 14) * 30 * (1 - k);
       const y = p.y + (h * 0.46 - p.y) * k + Math.cos(sp.t * 14) * 30 * (1 - k);
-      drawSpiritArt(g, x, y, 50 + k * k * 420, sp.t * 3, { alpha: 1 - Math.max(0, k - 0.75) * 3 });
+      drawSpiritArt(g, x, y, 50 + k * k * 420, sp.t * 3, { pose: spiritPoseName('dizzy'), alpha: 1 - Math.max(0, k - 0.75) * 3, color: '#7ad7ff' });
       if (sp.dizzy <= 0) { parts.burst(w / 2, h * 0.46, 30); finish(); return; }
     } else if (started) {
       if (sp.hitCooldown > 0) sp.hitCooldown = Math.max(0, sp.hitCooldown - dt);
@@ -185,7 +190,15 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       if (onScreen) {
         const sy = p.y + Math.sin(sp.t * 3) * 6;
         const alpha = fleeing ? 0.35 + 0.35 * Math.abs(Math.sin(sp.t * 24)) : 1;
-        drawSpiritArt(g, p.x, sy, 62, sp.t, { alpha });
+        const mood = fleeing ? 'shock' : (Math.sin(sp.t * 1.1) > 0.25 ? 'laugh' : 'idle');
+        const sq = sp.squash > 0 ? Math.sin((sp.squash / 0.55) * Math.PI) * 0.24 : 0;
+        drawSpiritArt(g, p.x, sy, 62, sp.t, {
+          pose: spiritPoseName(mood),
+          alpha,
+          sx: 1 + sq,
+          sy: 1 - sq * 0.7,
+          color: mood === 'shock' ? '#ffe36a' : '#7dffb0',
+        });
         if (fleeing && Math.random() < dt * 18) parts.burst(p.x, sy, 2, { min: 15, max: 60, size: 3, colors: ['#ffd27a', '#fff', '#7dffb0'] });
       } else {
         // kantpil

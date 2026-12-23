@@ -1,10 +1,12 @@
-/** Scen 10 — Swish: 2-lagers djupzoomande kassaskåp med kuggkoppling, låspinne & final. */
+/** Scen 10 — Swish (ORDER #011): Ett vred i taget, steglös kassaskåpsdragning, tydlig låspinne & levande ande. */
 import { createApp } from './common.js';
-import { fullCanvas, drawSpiritArt, el, clamp, Particles, img, isReady } from '../util.js';
+import { fullCanvas, el, clamp, Particles, img, isReady } from '../util.js';
+import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 import {
   STEPS,
   createSwishState,
   reduceSwish,
+  getCoupling,
   pinnableRings,
   nextOptimalStep,
 } from './swish-engine.js';
@@ -12,21 +14,54 @@ import {
 const TOP = -Math.PI / 2;
 const TAU = Math.PI * 2;
 const STEP_RAD = TAU / STEPS;
-const SNAP_DRAG_RAD = 0.50; // ~28.6° fingerdrag per klicksteg
 const RING_NAMES = ['Yttre', 'Mitten', 'Inre'];
 const wrap = (a) => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 
 export function mount(ctx) {
+  preloadSpiritPoses();
   const parts = new Particles();
   let slider = null;
   let controls = null;
   let hintEl = null;
+  let couplingEl = null;
+  let spiritBubEl = null;
+  let spiritBubTimer = 0;
   let pinBtn = null;
   let turnLBtn = null;
   let turnRBtn = null;
   let ringBtns = [];
   let V = null;
   let nisseOffered = false;
+
+  // Steglös realtidsdragning för ett aktivt vred åt gången
+  const dragState = {
+    active: false,
+    pid: null,
+    startX: 0,
+    startY: 0,
+    prevAngle: 0,
+    moved: false,
+    deltaSteps: 0,
+    tapRing: -1,
+    spiritMood: 'idle',
+    spiritMoodTimer: 0,
+  };
+
+  const showSpiritBubble = (text, mood = 'shock', voice = 'shock', ms = 2200) => {
+    if (!spiritBubEl) return;
+    clearTimeout(spiritBubTimer);
+    dragState.spiritMood = mood;
+    dragState.spiritMoodTimer = ms / 1000;
+    spiritBubEl.textContent = text;
+    spiritBubEl.hidden = false;
+    spiritBubEl.classList.remove('show');
+    void spiritBubEl.offsetWidth;
+    spiritBubEl.classList.add('show');
+    if (voice) ctx.audio.playSpiritVoice?.(voice);
+    spiritBubTimer = setTimeout(() => {
+      if (spiritBubEl) spiritBubEl.hidden = true;
+    }, ms);
+  };
 
   const handleEvents = (events) => {
     for (const ev of events) {
@@ -35,13 +70,17 @@ export function mount(ctx) {
         nisseOffered = true;
         V?.softFail(); V?.softFail(); V?.softFail();
       } else if (ev.type === 'pinBurst') {
-        parts.burst(innerWidth / 2, innerHeight * 0.24, 16, { colors: ['#ffd27a', '#fff', '#3fd783'] });
+        parts.burst(innerWidth / 2, innerHeight * 0.24, 22, { colors: ['#ffd27a', '#fff', '#3fd783'] });
+        showSpiritBubble('Hörru, pinnen är fusk!', 'shock', 'shock', 2200);
       } else if (ev.type === 'layer1Clear') {
         parts.burst(innerWidth / 2, innerHeight * 0.4, 36, { colors: ['#ffd27a', '#fff', '#3fd783'] });
+        showSpiritBubble('Oj! Nu snurrar allt!', 'dizzy', 'dizzy', 2000);
       } else if (ev.type === 'layer2Clear') {
         parts.burst(innerWidth / 2, innerHeight * 0.4, 48, { colors: ['#3fd783', '#fff', '#ffd27a'] });
+        showSpiritBubble('Whoooa… jag är helt yr!', 'dizzy', 'dizzy', 2400);
       } else if (ev.type === 'win') {
-        ctx.audio.setMode?.('calm'); // varm xmas-calm tillbaka
+        ctx.audio.setPuzzleDucking?.(false);
+        ctx.audio.setMode?.('calm');
       }
     }
   };
@@ -54,21 +93,27 @@ export function mount(ctx) {
       return createSwishState(help);
     },
     reduce(s, a) {
+      if (a.type === 'tick' && dragState.spiritMoodTimer > 0) {
+        dragState.spiritMoodTimer = Math.max(0, dragState.spiritMoodTimer - (a.dt || 0));
+        if (dragState.spiritMoodTimer === 0) dragState.spiritMood = 'idle';
+      }
       const { state, events } = reduceSwish(s, a);
       handleEvents(events);
       return state;
     },
     setup(view, dispatch, getState) {
       V = view;
+      ctx.audio.setPuzzleDucking?.(true);
       const cv = fullCanvas(view.body);
       cv.c.style.touchAction = 'none';
       view.cv = cv;
 
-      // Stämningsfull ledtråd högst upp
       hintEl = el('div', 'sw-hint');
-      view.body.appendChild(hintEl);
+      couplingEl = el('div', 'sw-coupling');
+      spiritBubEl = el('div', 'sw-spirit-bubble');
+      spiritBubEl.hidden = true;
+      view.body.append(hintEl, couplingEl, spiritBubEl);
 
-      // Kompakt kontrollrad nedanför kassaskåpet
       controls = el('div', 'sw-controls', `
         <div class="sw-tabs">
           <button type="button" class="sw-tab" data-ring="0">Yttre</button>
@@ -77,7 +122,7 @@ export function mount(ctx) {
         </div>
         <div class="sw-actions">
           <button type="button" class="sw-brass sw-turn-l">↺ Vrid</button>
-          <button type="button" class="sw-pin-btn" hidden>📍 Lås pinne (kl. 12)</button>
+          <button type="button" class="sw-pin-btn" hidden>📍 Lås vid kl. 12</button>
           <button type="button" class="sw-brass sw-turn-r">↻ Vrid</button>
         </div>
       `);
@@ -96,19 +141,18 @@ export function mount(ctx) {
       });
       turnLBtn.addEventListener('click', () => dispatch({ type: 'turn', dir: -1 }));
       turnRBtn.addEventListener('click', () => dispatch({ type: 'turn', dir: 1 }));
-      pinBtn.addEventListener('click', () => dispatch({ type: 'togglePin' }));
-
-      // Direkt fingerdrag på Canvas
-      let dragRing = -1;
-      let dragAngle = 0;
-      let dragPid = null;
+      pinBtn.addEventListener('click', () => {
+        const s = getState();
+        const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pinnableRings(s)[0];
+        dispatch({ type: 'togglePin', ring: s.pinnedRing !== null ? s.pinnedRing : target });
+      });
 
       const getCenterAndRadii = () => {
         const w = cv.c.clientWidth || innerWidth;
         const h = cv.c.clientHeight || innerHeight;
         const cx = w / 2;
-        const cy = h * 0.40;
-        const R = Math.min(w * 0.36, h * 0.24);
+        const cy = h * 0.41;
+        const R = Math.min(w * 0.36, h * 0.235);
         return { cx, cy, R };
       };
 
@@ -124,50 +168,68 @@ export function mount(ctx) {
         const dist = Math.hypot(dx, dy);
 
         // Klick på låspinnen vid kl. 12 i Lager 2
-        if (s.layer === 1 && Math.abs(dx) < R * 0.34 && y < cy - R * 0.88 && y > cy - R * 1.48) {
+        if (s.layer === 1 && Math.abs(dx) < R * 0.36 && y < cy - R * 0.85 && y > cy - R * 1.52) {
           if (s.pinnedRing !== null || pinnableRings(s).length > 0) {
-            dispatch({ type: 'togglePin' });
+            const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pinnableRings(s)[0];
+            dispatch({ type: 'togglePin', ring: s.pinnedRing !== null ? s.pinnedRing : target });
             return;
           }
         }
 
-        // Välj ring baserat på avstånd från centrum
-        let ring = 0;
-        if (dist < R * 0.56) ring = 2;
-        else if (dist < R * 0.88) ring = 1;
-        else ring = 0;
+        let tappedRing = 0;
+        if (dist < R * 0.56) tappedRing = 2;
+        else if (dist < R * 0.88) tappedRing = 1;
+        else tappedRing = 0;
 
-        dragRing = ring;
-        dragPid = e.pointerId;
-        dragAngle = Math.atan2(dy, dx);
-        dispatch({ type: 'selectRing', ring });
+        dragState.active = true;
+        dragState.pid = e.pointerId;
+        dragState.startX = e.clientX;
+        dragState.startY = e.clientY;
+        dragState.prevAngle = Math.atan2(dy, dx);
+        dragState.moved = false;
+        dragState.deltaSteps = 0;
+        dragState.tapRing = tappedRing;
         try { cv.c.setPointerCapture(e.pointerId); } catch {}
       });
 
       cv.c.addEventListener('pointermove', (e) => {
-        if (dragRing < 0 || e.pointerId !== dragPid) return;
+        if (!dragState.active || e.pointerId !== dragState.pid) return;
         const s = getState();
         if (s.phase !== 'safe' || s.zooming) return;
+        if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 8) {
+          dragState.moved = true;
+        }
         const rect = cv.c.getBoundingClientRect();
         const { cx, cy } = getCenterAndRadii();
         const cur = Math.atan2(e.clientY - rect.top - cy, e.clientX - rect.left - cx);
-        let diff = wrap(cur - dragAngle);
-        while (diff >= SNAP_DRAG_RAD) {
-          dispatch({ type: 'turn', ring: dragRing, dir: 1 });
-          dragAngle = wrap(dragAngle + SNAP_DRAG_RAD);
-          diff -= SNAP_DRAG_RAD;
-        }
-        while (diff <= -SNAP_DRAG_RAD) {
-          dispatch({ type: 'turn', ring: dragRing, dir: -1 });
-          dragAngle = wrap(dragAngle - SNAP_DRAG_RAD);
-          diff += SNAP_DRAG_RAD;
+        const da = wrap(cur - dragState.prevAngle);
+        dragState.prevAngle = cur;
+        dragState.deltaSteps = clamp(dragState.deltaSteps + da / STEP_RAD, -1.05, 1.05);
+
+        // Helt 60°-steg med mjuk motståndskänsla — hoppar aldrig över flera hack
+        if (dragState.deltaSteps >= 0.78) {
+          dispatch({ type: 'turn', ring: s.selectedRing, dir: 1 });
+          dragState.deltaSteps -= 1;
+        } else if (dragState.deltaSteps <= -0.78) {
+          dispatch({ type: 'turn', ring: s.selectedRing, dir: -1 });
+          dragState.deltaSteps += 1;
         }
       });
 
       const endDrag = (e) => {
-        if (e.pointerId !== dragPid) return;
-        dragRing = -1;
-        dragPid = null;
+        if (!dragState.active || e.pointerId !== dragState.pid) return;
+        const s = getState();
+        if (!dragState.moved && dragState.tapRing >= 0 && s.phase === 'safe' && !s.zooming) {
+          ctx.audio.sfx('tap');
+          dispatch({ type: 'selectRing', ring: dragState.tapRing });
+        } else if (dragState.moved && s.phase === 'safe' && !s.zooming) {
+          if (dragState.deltaSteps >= 0.36) dispatch({ type: 'turn', ring: s.selectedRing, dir: 1 });
+          else if (dragState.deltaSteps <= -0.36) dispatch({ type: 'turn', ring: s.selectedRing, dir: -1 });
+        }
+        dragState.active = false;
+        dragState.pid = null;
+        dragState.deltaSteps = 0;
+        dragState.tapRing = -1;
       };
       cv.c.addEventListener('pointerup', endDrag);
       cv.c.addEventListener('pointercancel', endDrag);
@@ -187,7 +249,6 @@ export function mount(ctx) {
         if (!drag) return;
         let raw = e.clientX - x0;
         const m = max();
-        // litet sista motryck: sista 15 % går trögt
         const lim = m * 0.85;
         if (raw > lim) raw = lim + (raw - lim) * 0.45;
         setPos(raw);
@@ -206,12 +267,17 @@ export function mount(ctx) {
       knob.addEventListener('pointerup', release);
       knob.addEventListener('pointercancel', release);
 
-      view.cleanup = () => cv.destroy();
+      view.cleanup = () => {
+        clearTimeout(spiritBubTimer);
+        ctx.audio.setPuzzleDucking?.(false);
+        cv.destroy();
+      };
       view.onRestart = () => {
         setPos(0);
         wrapEl.style.display = 'none';
         controls.style.display = '';
         nisseOffered = false;
+        dragState.spiritMood = 'idle';
       };
     },
     render(s, view) {
@@ -220,12 +286,11 @@ export function mount(ctx) {
       g.fillRect(0, 0, w, h);
 
       const cx = w / 2;
-      const cy = h * 0.40;
-      const R = Math.min(w * 0.36, h * 0.24);
+      const cy = h * 0.41;
+      const R = Math.min(w * 0.36, h * 0.235);
       const ease = s.zooming ? 1 - Math.pow(1 - s.zoomT, 2) : 0;
       const camZoom = s.layer === 1 ? 2.3 : 1 + 1.3 * ease;
 
-      // Mjukt nedtonad swish-vault.webp som djup yttre kassaskåpsram
       const vault = img('swish-vault.webp');
       if (isReady(vault)) {
         const vr = R * 1.48 * (1 + (camZoom - 1) * 0.45);
@@ -241,31 +306,45 @@ export function mount(ctx) {
         g.globalAlpha = 1;
       }
 
-      // Gyllene/smaragdgrön aura bakom ringarna
       const bgGrad = g.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * 1.45);
-      bgGrad.addColorStop(0, s.phase === 'slide' ? 'rgba(63,215,131,0.34)' : 'rgba(255,210,122,0.16)');
+      bgGrad.addColorStop(0, s.phase === 'slide' ? 'rgba(63,215,131,0.34)' : 'rgba(255,210,122,0.18)');
       bgGrad.addColorStop(1, 'rgba(6,17,12,0)');
       g.fillStyle = bgGrad;
       g.beginPath();
       g.arc(cx, cy, R * 1.45, 0, TAU);
       g.fill();
 
-      // Swish-anden i kassaskåpskärnan i mitten
-      const spiritR = s.phase === 'slide' ? R * 0.42 : R * 0.28;
-      drawSpiritArt(g, cx, cy, spiritR, s.t * (s.phase === 'slide' ? 2.2 : 1), {
-        alpha: s.phase === 'slide' ? 0.95 : (s.layer === 1 ? 0.9 : 0.55),
-      });
+      // Levande Swish-ande i mittenkärnan bakom glaset (normal alpha-blend, ej screen!)
+      const spiritMood = s.phase === 'slide' ? 'dizzy' : dragState.spiritMoodTimer > 0 ? dragState.spiritMood : (s.layer === 1 ? 'dizzy' : (Math.sin(s.t * 0.9) > 0.3 ? 'laugh' : 'idle'));
+      const spImg = img(spiritPoseName(spiritMood));
+      const spiritSize = s.phase === 'slide' ? R * 0.86 : R * 0.56;
+      const bobY = Math.sin(s.t * 3.1) * 4;
+      const tilt = s.phase === 'slide' ? Math.sin(s.t * 7) * 0.22 : Math.sin(s.t * 2.0) * 0.08;
+      if (isReady(spImg)) {
+        g.save();
+        g.translate(cx, cy + bobY);
+        g.rotate(tilt);
+        g.globalAlpha = s.phase === 'slide' ? 0.98 : (s.layer === 1 ? 0.95 : 0.78);
+        g.shadowColor = spiritMood === 'dizzy' ? 'rgba(122,220,255,0.85)' : 'rgba(255,210,122,0.8)';
+        g.shadowBlur = 18;
+        g.drawImage(spImg, -spiritSize / 2, -spiritSize / 2, spiritSize, spiritSize);
+        g.restore();
+      }
 
-      // Rita aktiva kugghjulsringar (och zoom-övergång Lager 1 -> Lager 2)
+      // Steglös förhandsrotation under aktiv dragning
+      const previewDelta = new Array(3).fill(0);
+      if (dragState.active && dragState.moved && Math.abs(dragState.deltaSteps) > 0.001) {
+        for (const [idx, dir] of getCoupling(s.layer, s.selectedRing, 1, s.pinnedRing)) {
+          previewDelta[idx] = dragState.deltaSteps * dir;
+        }
+      }
+
       if (s.zooming) {
-        // Utgående Lager 1 glider isär som kameralins (1x -> 2.3x)
-        drawVaultRings(g, cx, cy, R * (1 + 1.3 * ease), 1 - ease, s, 0);
-        // Inkommande Lager 2 zoomar in mot 1.0x
-        drawVaultRings(g, cx, cy, R * (0.43 + 0.57 * ease), ease, s, 1);
+        drawVaultRings(g, cx, cy, R * (1 + 1.3 * ease), 1 - ease, s, 0, previewDelta);
+        drawVaultRings(g, cx, cy, R * (0.43 + 0.57 * ease), ease, s, 1, previewDelta);
       } else if (s.phase === 'safe') {
-        drawVaultRings(g, cx, cy, R, 1, s, s.layer);
+        drawVaultRings(g, cx, cy, R, 1, s, s.layer, previewDelta);
       } else {
-        // Final: blixtrande Swish-virvel runt anden
         g.save();
         g.translate(cx, cy);
         g.rotate(s.t * 2.6);
@@ -279,7 +358,6 @@ export function mount(ctx) {
         g.restore();
       }
 
-      // Gyllene ljusstråle rakt igenom alla 3 skåror kl. 12 vid Lager 1-lösning
       if (s.beamTimer > 0) {
         const a = clamp(s.beamTimer / 0.95, 0, 1);
         g.save();
@@ -299,7 +377,6 @@ export function mount(ctx) {
         g.restore();
       }
 
-      // Puls i guld/grönt vid Lager 2-lösning
       if (s.flashTimer > 0) {
         g.save();
         g.fillStyle = `rgba(63, 215, 131, ${0.28 * (s.flashTimer / 0.9)})`;
@@ -316,6 +393,7 @@ export function mount(ctx) {
     if (s.phase === 'slide') {
       slider.style.display = 'block';
       controls.style.display = 'none';
+      couplingEl.hidden = true;
       hintEl.textContent = 'Anden är fångad! Dra för att ta emot ➜';
       hintEl.classList.remove('warn');
       return;
@@ -323,6 +401,7 @@ export function mount(ctx) {
 
     slider.style.display = 'none';
     controls.style.display = '';
+    couplingEl.hidden = false;
 
     if (s.notice && s.noticeTimer > 0) {
       hintEl.textContent = s.notice;
@@ -335,6 +414,12 @@ export function mount(ctx) {
       hintEl.classList.remove('warn');
     }
 
+    // Live kopplingsindikator
+    const coup = getCoupling(s.layer, s.selectedRing, 1, s.pinnedRing);
+    const drivenTxt = coup.map(([idx, d]) => `${RING_NAMES[idx]}${d < 0 ? ' (bakåt)' : ''}`).join(' + ') || 'Ingen';
+    const lockPrefix = s.layer === 1 && s.pinnedRing !== null ? `🔒 ${RING_NAMES[s.pinnedRing]} låst • ` : '';
+    couplingEl.textContent = `${lockPrefix}Aktiv: ${RING_NAMES[s.selectedRing]} → vrider ${drivenTxt}`;
+
     const opt = s.help ? nextOptimalStep(s) : null;
 
     ringBtns.forEach((btn, idx) => {
@@ -346,7 +431,7 @@ export function mount(ctx) {
       btn.classList.toggle('aligned', atZero);
       btn.classList.toggle('pinned', isPinned);
       btn.classList.toggle('help-glow', Boolean(isHelp));
-      btn.textContent = `${isPinned ? '📍 ' : atZero ? '✓ ' : ''}${RING_NAMES[idx]}`;
+      btn.textContent = `${isPinned ? '🔒 ' : atZero ? '✓ ' : ''}${RING_NAMES[idx]}`;
     });
 
     turnLBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'turn' && opt.dir < 0));
@@ -354,15 +439,16 @@ export function mount(ctx) {
 
     if (s.layer === 1 && !s.zooming) {
       pinBtn.hidden = false;
-      const canPinAny = pinnableRings(s).length > 0;
+      const pList = pinnableRings(s);
       if (s.pinnedRing !== null) {
         pinBtn.disabled = false;
-        pinBtn.textContent = `🔓 Lossa pinne (${RING_NAMES[s.pinnedRing]})`;
+        pinBtn.textContent = `🔓 Lossa ${RING_NAMES[s.pinnedRing]}`;
         pinBtn.classList.toggle('pinned', true);
         pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'unpin'));
       } else {
-        pinBtn.disabled = !canPinAny;
-        pinBtn.textContent = '📍 Lås pinne (kl. 12)';
+        const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pList[0];
+        pinBtn.disabled = pList.length === 0;
+        pinBtn.textContent = target !== undefined ? `📍 Lås ${RING_NAMES[target]} vid kl. 12` : '📍 Lås vid kl. 12';
         pinBtn.classList.toggle('pinned', false);
         pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'pin'));
       }
@@ -371,15 +457,15 @@ export function mount(ctx) {
     }
   }
 
-  function drawVaultRings(g, cx, cy, R, alpha, s, layerIdx) {
+  function drawVaultRings(g, cx, cy, R, alpha, s, layerIdx, previewDelta) {
     if (alpha <= 0.01) return;
     const radii = [R * 1.0, R * 0.72, R * 0.45];
     const widths = [R * 0.21, R * 0.19, R * 0.17];
     const teethCounts = [24, 18, 12];
     const palettes = [
-      { ring: '#1f5e3b', rim: '#d4a64a', glow: '#ffd27a' }, // Yttre: julgrön/mässing
-      { ring: '#1f4f73', rim: '#a8dcfa', glow: '#9ae6ff' }, // Mitten: frostsilver/blå
-      { ring: '#734b12', rim: '#ffd27a', glow: '#ffe79e' }, // Inre: Swish-kärna/guld
+      { ring: '#1f5e3b', rim: '#d4a64a', glow: '#ffd27a' },
+      { ring: '#1f4f73', rim: '#a8dcfa', glow: '#9ae6ff' },
+      { ring: '#734b12', rim: '#ffd27a', glow: '#ffe79e' },
     ];
 
     g.save();
@@ -403,7 +489,7 @@ export function mount(ctx) {
       const r = radii[i];
       const lw = widths[i];
       const pal = palettes[i];
-      const stepVal = layerIdx === s.layer ? s.visualSteps[i] : s.rings[i];
+      const stepVal = layerIdx === s.layer ? (s.visualSteps[i] + (previewDelta[i] || 0)) : s.rings[i];
       const shakeOff = s.shakeTimer > 0 && s.shakeRing === i ? Math.sin(s.t * 55) * 0.08 * (s.shakeTimer / 0.45) : 0;
       const rot = stepVal * STEP_RAD + shakeOff;
       const atZero = layerIdx === s.layer && s.rings[i] === 0;
@@ -412,10 +498,11 @@ export function mount(ctx) {
       const isPinned = layerIdx === 1 && s.layer === 1 && s.pinnedRing === i;
 
       g.save();
+      // Tydlig fokusmarkering: aktiv ring lyser varmt guld, övriga två tonas ner en aning
+      g.globalAlpha = alpha * (isSelected ? 1.0 : 0.78);
       g.translate(cx, cy);
       g.rotate(rot);
 
-      // Kuggtänder runt ringen
       g.fillStyle = pal.rim;
       const nTeeth = teethCounts[i];
       const toothLen = lw * 0.28;
@@ -428,21 +515,25 @@ export function mount(ctx) {
         g.restore();
       }
 
-      // Ringkropp
       g.lineWidth = lw;
       g.strokeStyle = pal.ring;
       g.beginPath();
       g.arc(0, 0, r, 0, TAU);
       g.stroke();
 
-      // Ytter- & innerkant i metall
-      g.lineWidth = isSelected ? 3 : 1.5;
-      g.strokeStyle = isSelected ? '#fff' : pal.rim;
+      // Varm gyllene fokusring på aktiv ring
+      g.save();
+      g.lineWidth = isSelected ? 4 : 1.5;
+      g.strokeStyle = isSelected ? '#ffd27a' : pal.rim;
+      if (isSelected) {
+        g.shadowColor = '#ffd27a';
+        g.shadowBlur = 16;
+      }
       g.beginPath();
-      g.arc(0, 0, r + lw * 0.46, 0, TAU);
+      g.arc(0, 0, r + lw * 0.48, 0, TAU);
       g.stroke();
+      g.restore();
 
-      // 6 diskreta stegmarkeringar
       for (let st = 0; st < STEPS; st++) {
         const a = TOP + st * STEP_RAD;
         g.fillStyle = st === 0 ? (atZero ? '#3fd783' : '#fff') : 'rgba(255,255,255,0.28)';
@@ -451,7 +542,7 @@ export function mount(ctx) {
         g.fill();
       }
 
-      // Glödande nyckelskåra vid vinkel 0 (roterar med ringen)
+      // Glödande nyckelskåra vid vinkel 0 + lysande nyckelhål i Lager 2 när ringen står på 0
       g.save();
       const slotCol = atZero ? '#3fd783' : pal.glow;
       g.fillStyle = slotCol;
@@ -460,10 +551,16 @@ export function mount(ctx) {
       g.beginPath();
       g.roundRect(-lw * 0.22, -r - lw * 0.52, lw * 0.44, lw * 1.04, 4);
       g.fill();
+      if (layerIdx === 1 && s.layer === 1 && atZero && !isPinned) {
+        g.fillStyle = '#1b1000';
+        g.beginPath();
+        g.arc(0, -r - lw * 0.08, lw * 0.13, 0, TAU);
+        g.fill();
+        g.fillRect(-lw * 0.05, -r - lw * 0.05, lw * 0.1, lw * 0.22);
+      }
       g.restore();
 
-      // Kuggblixt / energilänk när ringen påverkades
-      if (isLinked) {
+      if (isLinked && !isPinned) {
         g.lineWidth = lw * 0.35;
         g.strokeStyle = `rgba(255, 224, 130, ${0.75 * (s.linkTimer / 0.35)})`;
         g.beginPath();
@@ -471,28 +568,28 @@ export function mount(ctx) {
         g.stroke();
       }
 
-      // Låspinne-markör på själva ringen om låst
       if (isPinned) {
         g.strokeStyle = '#ffd27a';
-        g.lineWidth = 3;
+        g.lineWidth = 3.5;
         g.beginPath();
-        g.arc(0, -r, lw * 0.42, 0, TAU);
+        g.arc(0, -r, lw * 0.44, 0, TAU);
         g.stroke();
       }
 
       g.restore();
     }
 
-    // Kuggblixt-linje mellan kopplade ringar vid kl. 12-sidan
-    if (layerIdx === s.layer && s.linkTimer > 0 && s.linkRings.length >= 2) {
+    // Kopplingsblixt-linje mellan påverkade (olåsta) ringar
+    const activeLinks = s.linkRings.filter((idx) => !(layerIdx === 1 && s.pinnedRing === idx));
+    if (layerIdx === s.layer && s.linkTimer > 0 && activeLinks.length >= 2) {
       const la = s.linkTimer / 0.35;
       g.save();
       g.strokeStyle = `rgba(255, 215, 110, ${la})`;
       g.lineWidth = 3.5;
       g.shadowColor = '#ffd27a';
       g.shadowBlur = 14;
-      const minR = Math.min(...s.linkRings.map((idx) => radii[idx]));
-      const maxR = Math.max(...s.linkRings.map((idx) => radii[idx]));
+      const minR = Math.min(...activeLinks.map((idx) => radii[idx]));
+      const maxR = Math.max(...activeLinks.map((idx) => radii[idx]));
       g.beginPath();
       g.moveTo(cx, cy - maxR);
       g.lineTo(cx - 5, cy - (maxR + minR) / 2);
@@ -502,43 +599,45 @@ export function mount(ctx) {
       g.restore();
     }
 
-    // Klickbar mässings-låspinne vid kl. 12 i Lager 2
+    // Synlig 3D-mässingsbult vid kl. 12 i Lager 2
     if (layerIdx === 1 && s.layer === 1) {
       const canPin = pinnableRings(s).length > 0;
       if (s.pinnedRing !== null) {
         const pr = radii[s.pinnedRing];
         g.save();
-        g.fillStyle = '#ffd27a';
-        g.strokeStyle = '#4a2e00';
+        const boltGrad = g.createLinearGradient(cx - 6, 0, cx + 6, 0);
+        boltGrad.addColorStop(0, '#9c6812');
+        boltGrad.addColorStop(0.45, '#fff1b5');
+        boltGrad.addColorStop(1, '#a87018');
+        g.fillStyle = boltGrad;
+        g.strokeStyle = '#3d2400';
         g.lineWidth = 2;
         g.shadowColor = '#ffd27a';
-        g.shadowBlur = 14;
-        // Sprint som går ner från kl. 12 in i låst ring
+        g.shadowBlur = 16;
         g.beginPath();
-        g.roundRect(cx - 5, cy - R * 1.28, 10, R * 1.28 - pr + 10, 5);
+        g.roundRect(cx - 6, cy - R * 1.32, 12, R * 1.32 - pr + 12, 6);
         g.fill();
         g.stroke();
         g.beginPath();
-        g.arc(cx, cy - R * 1.30, 11, 0, TAU);
+        g.arc(cx, cy - R * 1.33, 12, 0, TAU);
         g.fill();
         g.stroke();
         g.restore();
       } else if (canPin) {
-        // Lysande klickbar låspinne-ikon ovanför kl. 12
-        const pulse = 0.7 + 0.3 * Math.sin(s.t * 6);
+        const pulse = 0.72 + 0.28 * Math.sin(s.t * 6);
         g.save();
         g.globalAlpha = alpha * pulse;
         g.fillStyle = '#ffd27a';
         g.shadowColor = '#ffd27a';
         g.shadowBlur = 14;
         g.beginPath();
-        g.arc(cx, cy - R * 1.30, 11, 0, TAU);
+        g.arc(cx, cy - R * 1.33, 12, 0, TAU);
         g.fill();
         g.fillStyle = '#2a1600';
         g.font = 'bold 12px sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText('📍', cx, cy - R * 1.30);
+        g.fillText('📍', cx, cy - R * 1.33);
         g.restore();
       }
     }

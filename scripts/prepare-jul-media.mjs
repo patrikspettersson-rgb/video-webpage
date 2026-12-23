@@ -70,7 +70,12 @@ const IMAGES = [
   IMG('julos-wallpaper.jpg', 'julos-wallpaper.webp', 1440, 84), IMG('spotify-bg.jpg', 'spotify-bg.webp', 1440, 84),
   IMG('instagram-bg.jpg', 'instagram-bg.webp', 1440, 84), IMG('candy-bg.jpg', 'candy-bg.webp', 1440, 84),
   IMG('settings-bg.jpg', 'settings-bg.webp', 1440, 84),
-  IMG('swish-spirit.png', 'swish-spirit.webp', 900, 85), IMG('instagram-decoy.png', 'instagram-decoy.webp', 900, 85),
+  IMG('swish-spirit-v2-idle.png', 'swish-spirit.webp', 768, 88, { alphaQuality: 100, refresh: true }),
+  IMG('swish-spirit-v2-idle.png', 'swish-spirit-idle.webp', 768, 88, { alphaQuality: 100, refresh: true }),
+  IMG('swish-spirit-v2-laugh.png', 'swish-spirit-laugh.webp', 768, 88, { alphaQuality: 100, refresh: true }),
+  IMG('swish-spirit-v2-shock.png', 'swish-spirit-shock.webp', 768, 88, { alphaQuality: 100, refresh: true }),
+  IMG('swish-spirit-v2-dizzy.png', 'swish-spirit-dizzy.webp', 768, 88, { alphaQuality: 100, refresh: true }),
+  IMG('instagram-decoy.png', 'instagram-decoy.webp', 900, 85),
   IMG('settings-hand.png', 'settings-hand.webp', 900, 85), IMG('spotify-vinyl.png', 'spotify-vinyl.webp', 900, 85),
   IMG('swish-vault.png', 'swish-vault.webp', 900, 85),
   ...['spotify', 'instagram', 'candy', 'settings', 'swish'].map((n) =>
@@ -84,27 +89,32 @@ async function prepareAssets() {
   const out = path.join(JUL, 'assets');
   const byName = new Map(listFolder(ASSETS_FOLDER).map((f) => [f.name || f.Name, f.id || f.ID]));
   const FORCE = process.argv.includes('--force-assets');
-  const todo = IMAGES.filter((i) => FORCE || !fs.existsSync(path.join(out, i.dest)));
-  const audioTodo = AUDIO.filter((n) => FORCE || !fs.existsSync(path.join(out, n)));
-  for (const n of [...todo.map((i) => i.src), ...audioTodo]) {
+  const todo = IMAGES.filter((i) => FORCE || i.extra?.refresh || !fs.existsSync(path.join(out, i.dest)));
+  const audioTodo = AUDIO; // alltid färska 3-minutersspår från Drive
+  const needed = new Map();
+  for (const i of todo) needed.set(i.src, FORCE || !!i.extra?.refresh);
+  for (const n of audioTodo) needed.set(n, true);
+  for (const [n, overwrite] of needed.entries()) {
     const dest = path.join(raw, n);
-    if (fs.existsSync(dest)) continue;
+    if (!overwrite && fs.existsSync(dest)) continue;
     if (!byName.has(n)) throw new Error(`Saknas i Drive: ${n}`);
     console.log(`  ↓ assets/${n}`);
+    if (fs.existsSync(dest)) fs.unlinkSync(dest);
     gdrive('readonly', 'download', byName.get(n), '--out', dest);
   }
   for (const i of todo) {
+    const { refresh, ...webpOpts } = i.extra || {};
     await sharp(path.join(raw, i.src))
       .resize({ width: i.max, height: i.max, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: i.quality, ...i.extra })
+      .webp({ quality: i.quality, ...webpOpts })
       .toFile(path.join(out, i.dest));
   }
   console.log(`✔ ${todo.length} WebP (befintliga hoppas över; --force-assets skriver om alla)`);
   for (const n of audioTodo) {
-    // 128 kbps, loudnorm, mjuk in-/uttoning, max 90 s
-    execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', path.join(raw, n), '-vn', '-ac', '2', '-t', '90',
-      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.5,areverse,afade=t=in:st=0:d=0.8,areverse',
-      '-b:a', '128k', path.join(out, n)]);
+    // 104 kbps, loudnorm, försiktig ~0,8 s in-/uttoning, behåll full 3-minuterslängd
+    execFileSync(ffmpeg, ['-y', '-v', 'error', '-i', path.join(raw, n), '-vn', '-ac', '2',
+      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.8,areverse,afade=t=in:st=0:d=0.8,areverse',
+      '-b:a', '104k', path.join(out, n)]);
   }
   console.log(`✔ ${audioTodo.length} mp3`);
 }

@@ -8,6 +8,7 @@
  */
 import { createApp } from './common.js';
 import { fullCanvas, clamp, img, isReady, drawSprite } from '../util.js';
+import { createSpiritActor, spiritPoseName, preloadSpiritPoses } from '../spirit.js';
 
 const DEAD_DEG = 3; // dödzon i grader
 const BG_W = 756, BG_H = 1344; // spotify-bg.webp
@@ -58,6 +59,7 @@ export function mount(ctx) {
           if (s.spNext <= 0 && s.spirit <= 0) {
             s.spirit = SPIRIT_S; s.spSign = s.n > 0.1 ? -1 : s.n < -0.1 ? 1 : (s.t * 10 | 0) % 2 ? 1 : -1;
             s.spShoved = false; s.spNext = 7; s.spLine = (s.spLine + 1) % SPIRIT_LINES.length;
+            ctx.audio.playSpiritVoice?.('laugh');
           }
           if (s.spirit > 0) {
             s.spirit -= dt;
@@ -75,9 +77,17 @@ export function mount(ctx) {
       return s;
     },
     setup(view, dispatch) {
+      preloadSpiritPoses();
       cv = fullCanvas(view.body);
       view.cv = cv;
       ctx.audio.setMode?.('calm'); // spotify = xmas-calm genom filtret
+      const peekSpirit = createSpiritActor(view.body, { mood: 'laugh', audio: ctx.audio, size: 74, className: 'spirit-peek-spotify' });
+      const PEEK_LINES = ['Du tar mig aldrig!', 'Håll takten då!', 'Hihi, lutar det?!'];
+      let peekIdx = 0;
+      const peekTimer = setInterval(() => {
+        peekSpirit.react('laugh');
+        peekSpirit.say(PEEK_LINES[peekIdx++ % PEEK_LINES.length], { mood: 'laugh', voice: 'talk', audio: ctx.audio, duration: 2000 });
+      }, 4800);
       let joy = null;
       onOri = (e) => { if (e.gamma != null && joy == null) dispatch({ type: 'tilt', v: gyroToTilt(e.gamma) }); };
       window.addEventListener('deviceorientation', onOri);
@@ -88,7 +98,7 @@ export function mount(ctx) {
       const up = () => { joy = null; dispatch({ type: 'tilt', v: 0 }); };
       cv.c.addEventListener('pointerup', up);
       cv.c.addEventListener('pointercancel', up);
-      view.cleanup = () => { window.removeEventListener('deviceorientation', onOri); cv.destroy(); ctx.audio.setSag(0); ctx.audio.setMode?.('chase'); };
+      view.cleanup = () => { clearInterval(peekTimer); peekSpirit.destroy(); window.removeEventListener('deviceorientation', onOri); cv.destroy(); ctx.audio.setSag(0); ctx.audio.setMode?.('chase'); };
       view.onRestart = () => ctx.audio.setSag(0);
     },
     render(s, view) {
@@ -167,7 +177,7 @@ export function mount(ctx) {
         const sx = fromX + (toX - fromX) * inK + (-s.spSign * outK * R * 1.6);
         const sy = cy - R * 0.55 + Math.sin(s.t * 6) * 6;
         const alpha = 1 - outK;
-        const ok = drawSprite(g, 'swish-spirit.webp', sx, sy, Math.max(46, R * 0.3), s.t, { glow: '#ffd27a', alpha, flip: s.spSign < 0 });
+        const ok = drawSprite(g, spiritPoseName('laugh'), sx, sy, Math.max(46, R * 0.3), s.t, { glow: '#ffd27a', alpha, flip: s.spSign < 0, blend: 'source-over' });
         if (!ok) { g.globalAlpha = alpha; g.font = '56px serif'; g.textAlign = 'center'; g.fillText('👻', sx, sy); g.globalAlpha = 1; }
         const msg = SPIRIT_LINES[s.spLine];
         g.save(); g.globalAlpha = alpha * clamp(p / 0.2, 0, 1);

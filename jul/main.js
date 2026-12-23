@@ -5,6 +5,7 @@
 import { SensorController } from '../ar-test/sensors.js';
 import { AudioDirector } from './audio.js';
 import { el, drawSpiritArt, Particles, Snow, shake, sleep, assetUrl, img } from './util.js';
+import { createSpiritActor, preloadSpiritPoses } from './spirit.js';
 import { mountAR } from './scenes/ar.js';
 import { mountOS } from './scenes/os.js';
 
@@ -342,6 +343,7 @@ function sceneGift() {
   cvEl.width = innerWidth; cvEl.height = innerHeight;
   const parts = new Particles();
   let alive = true, raf, last = performance.now(), t = 0, escape = 0, used = false;
+  let escapeActor = null;
   const loop = (n) => {
     if (!alive) return;
     const dt = Math.min(0.05, (n - last) / 1000); last = n; t += dt;
@@ -350,7 +352,14 @@ function sceneGift() {
     if (escape > 0) {
       escape += dt;
       const k = Math.min(1, escape / 1.4);
-      drawSpiritArt(g, cvEl.width / 2, cvEl.height * 0.6 - k * cvEl.height * 0.2, 60 + k * k * 260, t * 2, { alpha: 1 - Math.max(0, k - 0.8) * 3 });
+      const sx = cvEl.width / 2 + Math.sin(t * 7) * 22 * (1 - k);
+      const sy = cvEl.height * 0.6 - k * cvEl.height * 0.24;
+      if (escapeActor) {
+        escapeActor.setPosition(sx, sy);
+        if (Math.random() < dt * 14) escapeActor.spawnDust(1, 28);
+      } else {
+        drawSpiritArt(g, sx, sy, 60 + k * k * 220, t * 2, { pose: 'swish-spirit-laugh.webp', alpha: 1 - Math.max(0, k - 0.8) * 3 });
+      }
     }
     parts.update(g, dt);
     raf = requestAnimationFrame(loop);
@@ -374,13 +383,16 @@ function sceneGift() {
     shake(root);
     escape = 0.001;
     audio.setMode('chase'); // jaktmusiken drar igång när anden rymmer
-    const bub = el('div', 'bubble', 'Haha! Den får du fånga själv — titta dig omkring i rummet!');
-    root.appendChild(bub);
+    escapeActor = createSpiritActor(root, { mood: 'laugh', audio, size: 120, className: 'spirit-escape' });
+    escapeActor.setPosition(cvEl.width / 2, cvEl.height * 0.6);
+    escapeActor.react('laugh');
+    audio.playSpiritVoice?.('laugh');
+    escapeActor.say('Haha! Den får du fånga själv — titta dig omkring i rummet!', { mood: 'laugh', voice: 'escape', audio, duration: 3000 });
     await sleep(3200);
     if (!alive) return;
     sceneAR(arStart);
   });
-  show({ destroy() { alive = false; cancelAnimationFrame(raf); root.remove(); } });
+  show({ destroy() { alive = false; cancelAnimationFrame(raf); escapeActor?.destroy(); root.remove(); } });
 }
 
 // ---------------------------------------------------------------- Scen 4/5
@@ -430,6 +442,7 @@ async function boot() {
   if (!RECIPIENTS.includes(to)) { chooser(); return; }
   slug = to;
   ['narnia-gate', 'narnia-forest', 'narnia-forest-lamp-left', 'narnia-forest-lamp-right', 'greeting-card', 'swish-spirit'].forEach((n) => img(n + '.webp'));
+  preloadSpiritPoses();
   base = `recipients/${slug}/`;
   try {
     cfg = await (await fetch(base + 'config.json')).json();
