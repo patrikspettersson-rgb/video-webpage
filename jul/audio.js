@@ -318,4 +318,101 @@ export class AudioDirector {
       this._tone('square', N(m - 12), N(m - 12), t + i * 0.13, 0.4, 0.08);
     });
   }
+
+  /** ORDER #012: Kontinuerlig fångststråle i AR (hum + stigande energisug). */
+  startCaptureBeam() {
+    this.stopCaptureBeam();
+    if (!this.ctx || this.muted) return { update() {}, stop() {} };
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const c = this.ctx;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const osc2 = c.createOscillator();
+    const lfo = c.createOscillator();
+    const lfoGain = c.createGain();
+    const filter = c.createBiquadFilter();
+    const gain = c.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(280, now);
+
+    lfo.frequency.setValueAtTime(7.5, now);
+    lfoGain.gain.setValueAtTime(18, now);
+    lfo.connect(lfoGain).connect(osc.frequency);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.Q.value = 2.4;
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.12);
+
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain).connect(this.sfxGain);
+    osc.start(now);
+    osc2.start(now);
+    lfo.start(now);
+
+    const beam = {
+      active: true,
+      update: (progress = 0) => {
+        if (!beam.active || !this.ctx) return;
+        const p = Math.max(0, Math.min(1, progress));
+        const t = this.ctx.currentTime;
+        osc.frequency.setTargetAtTime(140 + p * 220, t, 0.08);
+        osc2.frequency.setTargetAtTime(280 + p * 440, t, 0.08);
+        filter.frequency.setTargetAtTime(520 + p * 1400, t, 0.08);
+        lfo.frequency.setTargetAtTime(7.5 + p * 9, t, 0.08);
+      },
+      stop: () => {
+        if (!beam.active) return;
+        beam.active = false;
+        if (this._captureBeam === beam) this._captureBeam = null;
+        try {
+          const t = c.currentTime;
+          gain.gain.cancelScheduledValues(t);
+          gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+          osc.stop(t + 0.14);
+          osc2.stop(t + 0.14);
+          lfo.stop(t + 0.14);
+        } catch { /* redan stoppad */ }
+      },
+    };
+    this._captureBeam = beam;
+    return beam;
+  }
+
+  stopCaptureBeam() {
+    this._captureBeam?.stop?.();
+    this._captureBeam = null;
+  }
+
+  /** ORDER #012: Energisug + gnistpoff när 3D-anden dras in i Swish-portalen. */
+  playCapturePull() {
+    this.stopCaptureBeam();
+    if (!this.ctx || this.muted) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const t = this.ctx.currentTime;
+    this._tone('sine', 780, 180, t, 0.42, 0.24);
+    this._tone('triangle', 1240, 320, t + 0.04, 0.36, 0.16);
+    this._noise(t, 0.32, 0.16, 1800);
+    this._tone('sine', N(84), N(96), t + 0.32, 0.35, 0.2);
+  }
+
+  /** ORDER #012: Kristallkrasch / isbrytning i Candy Crush (heavy=true vid helt krossad isruta). */
+  playIceCrack(heavy = false) {
+    if (!this.ctx || this.muted) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const t = this.ctx.currentTime;
+    this._noise(t, heavy ? 0.22 : 0.13, heavy ? 0.28 : 0.18, 4200);
+    const notes = heavy ? [2200, 2950, 3600, 1650] : [2400, 3150];
+    notes.forEach((f, i) => {
+      this._tone('triangle', f, f * 0.72, t + i * 0.025, heavy ? 0.16 : 0.1, heavy ? 0.14 : 0.1);
+    });
+    if (heavy) this._tone('sine', 420, 160, t, 0.18, 0.18);
+  }
 }

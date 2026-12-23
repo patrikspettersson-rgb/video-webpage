@@ -10,6 +10,7 @@
   "lamps": [
     {
       "title": "Lykta 1 — Minnen",
+      "themeWord": "Lycka",
       "text": "Här börjar vandringen — redigera gärna den här texten.",
       "photos": [
         {
@@ -32,6 +33,7 @@
     },
     {
       "title": "Lykta 2 — Äventyr",
+      "themeWord": "Glädje",
       "text": "Mitt i skogen finns de bästa stunderna — redigera gärna.",
       "photos": [
         {
@@ -50,6 +52,7 @@
     },
     {
       "title": "Lykta 3 — Tillsammans",
+      "themeWord": "Kärlek",
       "text": "Och tillsammans är det bäst — redigera gärna.",
       "photos": [
         {

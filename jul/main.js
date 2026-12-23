@@ -89,8 +89,8 @@ function sceneDoor() {
  * ORDER #009: "Zoom-Through"-skogsvandring fram till & förbi inmålade lyktor (0 % svävande).
  * Etappordning: Lykta 1 (vänster 34%, 54%), Lykta 2 (höger 76%, 56%), Lykta 3 (vänster 34%, 54%).
  */
-const APPROACH_S = 3.2, ORBIT_S = 10.2, PASS_S = 1.8;
-const EMERGE_S = 0.85, RETURN_S = 0.85, STAGGER_S = 0.12, ORBIT_TURNS = 1.5;
+const APPROACH_S = 3.0, ORBIT_S = 9.4, PASS_S = 2.1;
+const EMERGE_S = 0.9, SWISH_LEAD_S = 1.15, STAGGER_S = 0.14, ORBIT_TURNS = 1.15;
 const VANISH_X = 50, VANISH_Y = 66;
 const LAMP_SPECS = [
   { asset: 'narnia-forest-lamp-left.webp', x: 34, y: 54, side: -1 },
@@ -116,6 +116,7 @@ function sceneForest() {
     <div class="f-fog"></div>
     <div class="f-fir l"></div><div class="f-fir r"></div>
     <div class="f-mem-layer"></div>
+    <div class="f-theme" style="opacity:0"></div>
     <canvas class="fill" style="pointer-events:none;z-index:24"></canvas>
     <div class="mem-txt" style="opacity:0"></div>
     <div class="f-ctl"><button class="pp" aria-label="Pausa">⏸</button><button class="nx" aria-label="Hoppa till nästa">⏭</button></div>
@@ -124,7 +125,7 @@ function sceneForest() {
   const $ = (q) => root.querySelector(q);
   const bgForest = $('.f-bg-forest'), bgLamp = $('.f-bg-lamp'), flameEl = $('.f-flame');
   const firL = $('.f-fir.l'), firR = $('.f-fir.r');
-  const memLayer = $('.f-mem-layer'), txt = $('.mem-txt');
+  const memLayer = $('.f-mem-layer'), themeEl = $('.f-theme'), txt = $('.mem-txt');
   const cvEl = $('canvas'), g = cvEl.getContext('2d');
   const fit = () => { cvEl.width = innerWidth; cvEl.height = innerHeight; };
   fit();
@@ -135,7 +136,7 @@ function sceneForest() {
   const tl = buildTimeline(lamps);
   const total = tl.length;
   let idx = 0, t = 0, walkTime = 0, paused = false, alive = true, raf = 0, last = performance.now(), built = -1;
-  let memItems = [], bornDone = false, retBurstDone = false, activeLampIdx = -1;
+  let memItems = [], bornDone = false, activeLampIdx = -1;
 
   const clamp01 = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
@@ -154,32 +155,47 @@ function sceneForest() {
     const sp = lampSpec(i);
     return { x: innerWidth * (sp.x / 100), y: innerHeight * (sp.y / 100) };
   };
-  const puff = (i, n) => {
-    const f = flamePos(i);
+  const puff = (i, n, pos) => {
+    const f = pos || flamePos(i);
     if (f.x || f.y) dust.burst(f.x, f.y, n, { min: 20, max: 150, size: 4, colors: ['#ffd27a', '#fff2b8', '#fff'], g: -25 });
   };
 
   function enter(k) {
     built = k;
-    bornDone = retBurstDone = false;
-    memItems = [];
-    memLayer.innerHTML = '';
     const seg = tl[k];
     const lamp = lamps[seg.i];
     syncLampAsset(seg.i);
-    if (seg.type === 'orbit') {
+    if (seg.type === 'approach') {
+      bornDone = false;
+      memItems = [];
+      memLayer.innerHTML = '';
+      txt.style.opacity = '0';
+      if (lamp.themeWord) {
+        themeEl.innerHTML = `<div class="f-theme-div" aria-hidden="true"><span>✦</span></div><div class="f-theme-word narnia-title">${lamp.themeWord}</div><div class="f-theme-div" aria-hidden="true"><span>✦</span></div>`;
+      } else {
+        themeEl.innerHTML = '';
+      }
+      themeEl.style.opacity = '0';
+    } else if (seg.type === 'orbit') {
+      bornDone = false;
+      memItems = [];
+      memLayer.innerHTML = '';
       audio.sfx('chime', seg.i);
       const photos = lamp.photos || [];
       memItems = photos.map((ph, j) => {
         const wrap = el('div', 'mem-orbit-wrap', `<div class="mem-glow"></div>${ph ? `<img class="mem-img" src="${base}${ph.src}" alt="" draggable="false">` : ''}`);
         wrap.style.opacity = '0';
         memLayer.appendChild(wrap);
-        return { wrap, j, puffed: false };
+        // Sida som fotot swishar förbi kameran på (växlar vänster/höger för generös framåtkänsla)
+        const exitDir = j % 2 === 0 ? -1 : 1;
+        return { wrap, j, puffed: false, swishPuffed: false, exitDir, lastX: 0, lastY: 0, lastSc: 1 };
       });
+      if (lamp.themeWord) {
+        themeEl.innerHTML = `<div class="f-theme-div" aria-hidden="true"><span>✦</span></div><div class="f-theme-word narnia-title">${lamp.themeWord}</div><div class="f-theme-div" aria-hidden="true"><span>✦</span></div>`;
+      }
       txt.innerHTML = `<h2 class="narnia-title">${lamp.title}</h2><p class="narnia-sub">${lamp.text}</p>`;
-    } else {
-      txt.style.opacity = '0';
     }
+    // Obs: vid 'pass' behåller vi memItems i memLayer så de fortsätter swisha framåt förbi kameran!
   }
 
   function go(k) {
@@ -197,41 +213,82 @@ function sceneForest() {
     go(k);
   });
 
+  function positionThemeWord(seg, op, lift = 0) {
+    const f = flamePos(seg.i);
+    const tx = Math.max(96, Math.min(innerWidth - 96, f.x));
+    const ty = Math.max(74, f.y - Math.min(innerHeight * 0.20, 148) - lift);
+    themeEl.style.left = tx.toFixed(1) + 'px';
+    themeEl.style.top = ty.toFixed(1) + 'px';
+    themeEl.style.opacity = op.toFixed(3);
+  }
+
   function poseOrbit(seg, now) {
     const f = flamePos(seg.i);
     const n = Math.max(1, memItems.length);
-    const rx = Math.min(innerWidth * 0.30, 132);
-    const ry = Math.min(innerHeight * 0.055, 36);
-    const retStart = ORBIT_S - RETURN_S;
-    const ret = t > retStart ? ease((t - retStart) / RETURN_S) : 0;
+    const rx = Math.min(innerWidth * 0.34, 150);
+    const ry = Math.min(innerHeight * 0.068, 44);
+    const swishStart = ORBIT_S - SWISH_LEAD_S;
     if (!bornDone && t > 0.05) { bornDone = true; puff(seg.i, 36); }
-    if (!retBurstDone && t > retStart + RETURN_S * 0.72) { retBurstDone = true; puff(seg.i, 65); }
 
     const rotProgress = (t / ORBIT_S) * Math.PI * 2 * ORBIT_TURNS;
     for (const item of memItems) {
       const localT = t - item.j * STAGGER_S;
       const em = localT > 0 ? ease(localT / EMERGE_S) : 0;
-      if (em > 0.35 && !item.puffed) { item.puffed = true; puff(seg.i, 18); }
-      const orb = em * (1 - ret);
+      if (em > 0.35 && !item.puffed) { item.puffed = true; puff(seg.i, 16); }
+
       const ang = (item.j / n) * Math.PI * 2 + rotProgress;
       const depth = Math.cos(ang);
-      const ox = rx * Math.sin(ang) * orb;
-      const oy = (depth * ry - 14) * orb;
-      const depthScale = 0.62 + 0.40 * ((depth + 1) * 0.5);
-      const sc = 0.06 + (depthScale - 0.06) * orb;
-      const zIdx = depth >= 0 ? Math.round(14 + depth * 6) : Math.round(4 + (depth + 1) * 3);
-      const op = orb * (depth >= 0 ? 1 : 0.72 + 0.24 * (depth + 1));
-      const br = depth >= 0 ? 1 : 0.68 + 0.32 * (depth + 1);
-      item.wrap.style.left = (f.x + ox).toFixed(1) + 'px';
-      item.wrap.style.top = (f.y + oy).toFixed(1) + 'px';
+      const baseX = f.x + rx * Math.sin(ang) * em;
+      const baseY = f.y + (depth * ry - 16) * em;
+      const depthScale = 0.70 + 0.36 * ((depth + 1) * 0.5);
+      const baseSc = 0.08 + (depthScale - 0.08) * em;
+
+      // Mjuk framåt-swish i slutet av orbit (kaskad per foto, glider utåt mot kamerans kanter)
+      const itemSwishStart = swishStart + item.j * 0.16;
+      const sw = t > itemSwishStart ? ease((t - itemSwishStart) / (SWISH_LEAD_S + PASS_S * 0.55)) : 0;
+      if (sw > 0.08 && !item.swishPuffed) {
+        item.swishPuffed = true;
+        puff(seg.i, 14, { x: baseX, y: baseY });
+      }
+      const x = baseX + item.exitDir * (innerWidth * 0.58) * sw * sw;
+      const y = baseY + (depth * 24 - 18) * sw;
+      const sc = baseSc + (1.75 - baseSc) * sw;
+      const zIdx = sw > 0.05 ? 22 : (depth >= 0 ? Math.round(14 + depth * 6) : Math.round(4 + (depth + 1) * 3));
+      const op = em * (depth >= 0 ? 1 : 0.78 + 0.22 * (depth + 1)) * (1 - clamp01((sw - 0.58) / 0.42));
+      const br = depth >= 0 ? 1 : 0.74 + 0.26 * (depth + 1);
+
+      item.lastX = baseX;
+      item.lastY = baseY;
+      item.lastSc = baseSc;
+      item.wrap.style.left = x.toFixed(1) + 'px';
+      item.wrap.style.top = y.toFixed(1) + 'px';
       item.wrap.style.zIndex = String(zIdx);
       item.wrap.style.opacity = op.toFixed(3);
       item.wrap.style.filter = `brightness(${br.toFixed(2)})`;
       item.wrap.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
     }
-    const txtOp = clamp01((t - EMERGE_S * 0.7) / 0.6) * (ret > 0 ? 1 - clamp01(ret * 1.4) : 1);
+    const fadeOut = t > swishStart ? 1 - clamp01((t - swishStart) / SWISH_LEAD_S) : 1;
+    const txtOp = clamp01((t - EMERGE_S * 0.65) / 0.55) * fadeOut;
     txt.style.opacity = txtOp.toFixed(3);
+    positionThemeWord(seg, clamp01(t / 0.65) * fadeOut, 0);
     flameEl.style.opacity = String(0.55 + 0.45 * Math.sin(now / 180));
+  }
+
+  function posePassMemories(seg) {
+    const swishTotalDur = SWISH_LEAD_S + PASS_S * 0.55;
+    for (const item of memItems) {
+      const elapsedSinceSwish = SWISH_LEAD_S - item.j * 0.16 + t;
+      const sw = ease(elapsedSinceSwish / swishTotalDur);
+      const x = item.lastX + item.exitDir * (innerWidth * 0.72) * sw * sw;
+      const y = item.lastY - 22 * sw;
+      const sc = item.lastSc + (1.75 - item.lastSc) * sw;
+      const op = 1 - clamp01((sw - 0.48) / 0.52);
+      item.wrap.style.left = x.toFixed(1) + 'px';
+      item.wrap.style.top = y.toFixed(1) + 'px';
+      item.wrap.style.zIndex = '22';
+      item.wrap.style.opacity = op.toFixed(3);
+      item.wrap.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
+    }
   }
 
   function frameTick(now) {
@@ -263,9 +320,14 @@ function sceneForest() {
       bgLamp.style.opacity = lampFade.toFixed(3);
       bgLamp.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${lampScale.toFixed(4)})`;
       flameEl.style.opacity = (0.35 * lampFade + 0.15 * Math.sin(now / 260) * lampFade).toFixed(3);
+      // Temaordet glider högtidligt fram när kameran anländer till lyktan
+      const themeReveal = ease((u - 0.55) / 0.45);
+      positionThemeWord(cur, themeReveal, (1 - themeReveal) * 10);
     } else if (cur.type === 'orbit') {
       const u = ease(t / ORBIT_S);
-      const breathScale = 1.08 + u * 0.05; // 1.08 -> 1.13
+      // Kameran börjar redan smyg-accelerera framåt under sista sekunden för sömlös övergång
+      const swishLead = t > ORBIT_S - SWISH_LEAD_S ? ease((t - (ORBIT_S - SWISH_LEAD_S)) / SWISH_LEAD_S) : 0;
+      const breathScale = 1.08 + u * 0.05 + swishLead * 0.08;
       bgForest.style.opacity = '0';
       bgLamp.style.opacity = '1';
       bgLamp.style.transform = `scale(${breathScale.toFixed(4)})`;
@@ -273,16 +335,19 @@ function sceneForest() {
     } else if (cur.type === 'pass') {
       const u = ease(t / PASS_S);
       const sp = lampSpec(cur.i);
-      const passScale = 1.13 + u * 1.02; // 1.13 -> 2.15
-      const glideX = (-sp.side * 14 * u).toFixed(2); // +14% när vänster, -14% när höger
-      const lampFade = u > 0.35 ? 1 - ease((u - 0.35) / 0.65) : 1;
-      const nextForestFade = cur.i + 1 < lamps.length ? ease((u - 0.20) / 0.75) : 0;
+      const passScale = 1.21 + u * 0.98; // sömlös fortsättning från orbit -> 2.19
+      const glideX = (-sp.side * 15 * u).toFixed(2); // +15% när vänster, -15% när höger
+      const lampFade = u > 0.32 ? 1 - ease((u - 0.32) / 0.68) : 1;
+      const nextForestFade = cur.i + 1 < lamps.length ? ease((u - 0.18) / 0.72) : 0;
       const nextForestScale = 0.94 + u * 0.06; // -> 1.00 vid nästa etapp
       bgLamp.style.opacity = lampFade.toFixed(3);
       bgLamp.style.transform = `translate(calc(${glideX}% + ${bobX.toFixed(1)}px),${bobY.toFixed(1)}px) scale(${passScale.toFixed(4)})`;
       bgForest.style.opacity = nextForestFade.toFixed(3);
       bgForest.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${nextForestScale.toFixed(4)})`;
       flameEl.style.opacity = (0.4 * lampFade).toFixed(3);
+      txt.style.opacity = '0';
+      themeEl.style.opacity = '0';
+      posePassMemories(cur);
     }
 
     // Förgrundsgranar som passerar längs vänster/höger kant under vandring
