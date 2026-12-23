@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 08:52 CET
+- **Senast uppdaterad:** 2026-12-23 17:03 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `3cb5d32` — ORDER #011 — Levande Swish-ande (4 alpha-poser + Pixie-röst), 3-minutersmusik, 3-delmåls Inställningar, Candy-fysik & följsamt Kassaskåp
+- **Senaste commits (ORDER #012):** Etapp A (`80bcf6b`) — 3D-ande i Three.js (`jul/spirit3d.js` + fallback), AR-fångstportal (`CAPTURE_BEAM -> SWISH_PULL`), Narnia temaord (`Lycka / Glädje / Kärlek`) & framåtswishande minnen; Etapp B (denna commit) — Spotify A→B 3D-vinyllabyrint, interaktivt Instagram Live-flöde, Candy Crush 6 frysta isrutor (14 drag) & 3D-lyxfinish på Swish-kassaskåpet.
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #011 implementerad och verifierad (`node --check`, `verify-candy.mjs`, `verify-swish.mjs`, `verify-apps.mjs` 5/5 OK).
+- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #012 (Etapp A + B) implementerad och verifierad (`node --check`, JSON-validering, `verify-candy.mjs`, `verify-swish.mjs`, `verify-apps.mjs` 6/6 OK).
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/jul/?to=simon
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #011 (Levande Swish-ande i `jul/spirit.js` + Pixie-röst + pusselmix i `jul/audio.js`, 3-minutersspår, 3-delmåls Inställningar, Candy Crush-fysik/specialgodis, följsamt Swish-kassaskåp)
+- **Senaste hanterade order:** ORDER #012 (Etapp A + B: Three.js 3D-ande + AR-fångst, Narnia-temaord/framåtswish, Spotify A→B, interaktiv Instagram, 6 frysta Candy-isrutor & 3D Swish-valv)
 
 ## Fas-checklista (enligt SPEC.md)
 

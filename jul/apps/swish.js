@@ -1,4 +1,4 @@
-/** Scen 10 — Swish (ORDER #011): Ett vred i taget, steglös kassaskåpsdragning, tydlig låspinne & levande ande. */
+/** Scen 10 — Swish (ORDER #012): 3D-lyxkassaskåp (borstad mässing, frostsilver, guld, kupolglas, 3D-tilt & fysisk 3D-låspinne) med oförändrad 2-lagersmatte och ett vred i taget. */
 import { createApp } from './common.js';
 import { fullCanvas, el, clamp, Particles, img, isReady } from '../util.js';
 import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
@@ -32,8 +32,9 @@ export function mount(ctx) {
   let ringBtns = [];
   let V = null;
   let nisseOffered = false;
+  let onOri = null;
 
-  // Steglös realtidsdragning för ett aktivt vred åt gången
+  // Steglös realtidsdragning + subtil 3D-lutning & fysisk låspinne-animering
   const dragState = {
     active: false,
     pid: null,
@@ -45,6 +46,11 @@ export function mount(ctx) {
     tapRing: -1,
     spiritMood: 'idle',
     spiritMoodTimer: 0,
+    tiltX: 0,
+    tiltY: 0,
+    targetTiltX: 0,
+    targetTiltY: 0,
+    pinSlide: 0, // 0 = uppe, 1 = fysiskt nedskjuten i nyckelhålet
   };
 
   const showSpiritBubble = (text, mood = 'shock', voice = 'shock', ms = 2200) => {
@@ -70,13 +76,13 @@ export function mount(ctx) {
         nisseOffered = true;
         V?.softFail(); V?.softFail(); V?.softFail();
       } else if (ev.type === 'pinBurst') {
-        parts.burst(innerWidth / 2, innerHeight * 0.24, 22, { colors: ['#ffd27a', '#fff', '#3fd783'] });
-        showSpiritBubble('Hörru, pinnen är fusk!', 'shock', 'shock', 2200);
+        parts.burst(innerWidth / 2, innerHeight * 0.24, 28, { colors: ['#ffd27a', '#fff', '#3fd783'] });
+        showSpiritBubble('Hörru, mässingsbulten är fusk!', 'shock', 'shock', 2200);
       } else if (ev.type === 'layer1Clear') {
-        parts.burst(innerWidth / 2, innerHeight * 0.4, 36, { colors: ['#ffd27a', '#fff', '#3fd783'] });
-        showSpiritBubble('Oj! Nu snurrar allt!', 'dizzy', 'dizzy', 2000);
+        parts.burst(innerWidth / 2, innerHeight * 0.4, 42, { colors: ['#ffd27a', '#fff', '#3fd783'] });
+        showSpiritBubble('Oj! Valvet öppnar sig!', 'dizzy', 'dizzy', 2000);
       } else if (ev.type === 'layer2Clear') {
-        parts.burst(innerWidth / 2, innerHeight * 0.4, 48, { colors: ['#3fd783', '#fff', '#ffd27a'] });
+        parts.burst(innerWidth / 2, innerHeight * 0.4, 56, { colors: ['#3fd783', '#fff', '#ffd27a'] });
         showSpiritBubble('Whoooa… jag är helt yr!', 'dizzy', 'dizzy', 2400);
       } else if (ev.type === 'win') {
         ctx.audio.setPuzzleDucking?.(false);
@@ -93,9 +99,17 @@ export function mount(ctx) {
       return createSwishState(help);
     },
     reduce(s, a) {
-      if (a.type === 'tick' && dragState.spiritMoodTimer > 0) {
-        dragState.spiritMoodTimer = Math.max(0, dragState.spiritMoodTimer - (a.dt || 0));
-        if (dragState.spiritMoodTimer === 0) dragState.spiritMood = 'idle';
+      if (a.type === 'tick') {
+        const dt = a.dt || 0.016;
+        if (dragState.spiritMoodTimer > 0) {
+          dragState.spiritMoodTimer = Math.max(0, dragState.spiritMoodTimer - dt);
+          if (dragState.spiritMoodTimer === 0) dragState.spiritMood = 'idle';
+        }
+        // Mjuk 3D-tilt och fysisk 3D-bult-glidning
+        dragState.tiltX += (dragState.targetTiltX - dragState.tiltX) * Math.min(1, dt * 6);
+        dragState.tiltY += (dragState.targetTiltY - dragState.tiltY) * Math.min(1, dt * 6);
+        const pinTarget = (s.layer === 1 && s.pinnedRing !== null) ? 1 : 0;
+        dragState.pinSlide += (pinTarget - dragState.pinSlide) * Math.min(1, dt * 12);
       }
       const { state, events } = reduceSwish(s, a);
       handleEvents(events);
@@ -104,9 +118,19 @@ export function mount(ctx) {
     setup(view, dispatch, getState) {
       V = view;
       ctx.audio.setPuzzleDucking?.(true);
+      view.body.classList.add('sw-vault-3d');
       const cv = fullCanvas(view.body);
       cv.c.style.touchAction = 'none';
+      cv.c.classList.add('sw-vault-canvas');
       view.cv = cv;
+
+      // Subtil 3D-lutning efter mobilens gyro
+      onOri = (e) => {
+        if (dragState.active) return;
+        if (e.gamma != null) dragState.targetTiltY = clamp(e.gamma / 4, -7, 7);
+        if (e.beta != null) dragState.targetTiltX = clamp((42 - e.beta) / 5, -6, 6);
+      };
+      window.addEventListener('deviceorientation', onOri);
 
       hintEl = el('div', 'sw-hint');
       couplingEl = el('div', 'sw-coupling');
@@ -167,8 +191,8 @@ export function mount(ctx) {
         const dy = y - cy;
         const dist = Math.hypot(dx, dy);
 
-        // Klick på låspinnen vid kl. 12 i Lager 2
-        if (s.layer === 1 && Math.abs(dx) < R * 0.36 && y < cy - R * 0.85 && y > cy - R * 1.52) {
+        // Klick på fysiska 3D-låspinnen vid kl. 12 i Lager 2
+        if (s.layer === 1 && Math.abs(dx) < R * 0.38 && y < cy - R * 0.82 && y > cy - R * 1.56) {
           if (s.pinnedRing !== null || pinnableRings(s).length > 0) {
             const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pinnableRings(s)[0];
             dispatch({ type: 'togglePin', ring: s.pinnedRing !== null ? s.pinnedRing : target });
@@ -200,13 +224,18 @@ export function mount(ctx) {
           dragState.moved = true;
         }
         const rect = cv.c.getBoundingClientRect();
-        const { cx, cy } = getCenterAndRadii();
-        const cur = Math.atan2(e.clientY - rect.top - cy, e.clientX - rect.left - cx);
+        const { cx, cy, R } = getCenterAndRadii();
+        const lx = e.clientX - rect.left - cx;
+        const ly = e.clientY - rect.top - cy;
+        // Subtil 3D-tilt efter fingerdragning
+        dragState.targetTiltY = clamp((lx / Math.max(1, R)) * 6, -7, 7);
+        dragState.targetTiltX = clamp((-ly / Math.max(1, R)) * 5, -6, 6);
+
+        const cur = Math.atan2(ly, lx);
         const da = wrap(cur - dragState.prevAngle);
         dragState.prevAngle = cur;
         dragState.deltaSteps = clamp(dragState.deltaSteps + da / STEP_RAD, -1.05, 1.05);
 
-        // Helt 60°-steg med mjuk motståndskänsla — hoppar aldrig över flera hack
         if (dragState.deltaSteps >= 0.78) {
           dispatch({ type: 'turn', ring: s.selectedRing, dir: 1 });
           dragState.deltaSteps -= 1;
@@ -230,6 +259,8 @@ export function mount(ctx) {
         dragState.pid = null;
         dragState.deltaSteps = 0;
         dragState.tapRing = -1;
+        dragState.targetTiltX = 0;
+        dragState.targetTiltY = 0;
       };
       cv.c.addEventListener('pointerup', endDrag);
       cv.c.addEventListener('pointercancel', endDrag);
@@ -269,6 +300,7 @@ export function mount(ctx) {
 
       view.cleanup = () => {
         clearTimeout(spiritBubTimer);
+        if (onOri) window.removeEventListener('deviceorientation', onOri);
         ctx.audio.setPuzzleDucking?.(false);
         cv.destroy();
       };
@@ -278,58 +310,65 @@ export function mount(ctx) {
         controls.style.display = '';
         nisseOffered = false;
         dragState.spiritMood = 'idle';
+        dragState.pinSlide = 0;
       };
     },
     render(s, view) {
       const { g, w, h } = view.cv;
-      g.fillStyle = '#06110c';
+      // Subtil CSS 3D-tilt på hela kassaskåpsytan
+      const zoomTilt = s.zooming ? Math.sin(s.zoomT * Math.PI) * 8 : 0;
+      view.cv.c.style.transform = `perspective(900px) rotateX(${(dragState.tiltX + zoomTilt).toFixed(2)}deg) rotateY(${dragState.tiltY.toFixed(2)}deg)`;
+
+      // Djup skuggvinjett
+      const bgBase = g.createRadialGradient(w / 2, h * 0.41, 20, w / 2, h * 0.41, Math.hypot(w, h) * 0.72);
+      bgBase.addColorStop(0, '#0f2419');
+      bgBase.addColorStop(0.55, '#07140d');
+      bgBase.addColorStop(1, '#020704');
+      g.fillStyle = bgBase;
       g.fillRect(0, 0, w, h);
 
       const cx = w / 2;
       const cy = h * 0.41;
       const R = Math.min(w * 0.36, h * 0.235);
       const ease = s.zooming ? 1 - Math.pow(1 - s.zoomT, 2) : 0;
-      const camZoom = s.layer === 1 ? 2.3 : 1 + 1.3 * ease;
+      const camZoom = s.layer === 1 ? 1.55 : 1 + 0.55 * ease;
 
+      // Massivt yttre kassaskåpshus med swish-vault.webp i rik kontrast
       const vault = img('swish-vault.webp');
       if (isReady(vault)) {
-        const vr = R * 1.48 * (1 + (camZoom - 1) * 0.45);
+        const vr = R * 1.62 * (1 + (camZoom - 1) * 0.35);
         g.save();
         g.beginPath();
         g.arc(cx, cy, Math.min(vr, Math.hypot(w, h)), 0, TAU);
         g.clip();
         g.translate(cx, cy);
-        g.rotate(s.t * 0.03 * (s.layer % 2 ? -1 : 1));
-        g.globalAlpha = s.phase === 'slide' ? 0.18 : 0.26;
+        g.rotate(s.t * 0.025 * (s.layer % 2 ? -1 : 1));
+        g.globalAlpha = s.phase === 'slide' ? 0.32 : 0.52;
         g.drawImage(vault, -vr, -vr, vr * 2, vr * 2);
         g.restore();
         g.globalAlpha = 1;
       }
 
-      const bgGrad = g.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * 1.45);
-      bgGrad.addColorStop(0, s.phase === 'slide' ? 'rgba(63,215,131,0.34)' : 'rgba(255,210,122,0.18)');
-      bgGrad.addColorStop(1, 'rgba(6,17,12,0)');
-      g.fillStyle = bgGrad;
+      // Djup 3D-skuggvinjett runt kassaskåpshuset
+      const housingRim = g.createRadialGradient(cx, cy, R * 0.95, cx, cy, R * 1.65);
+      housingRim.addColorStop(0, 'rgba(0,0,0,0)');
+      housingRim.addColorStop(0.65, 'rgba(4,12,8,0.58)');
+      housingRim.addColorStop(1, 'rgba(2,6,4,0.92)');
+      g.fillStyle = housingRim;
+      g.fillRect(0, 0, w, h);
+
+      // Mörk försänkt valvkammare under ringarna (skapar påtagligt 3D-djup ner mot kärnan)
+      const pitGrad = g.createRadialGradient(cx, cy, R * 0.12, cx, cy, R * 1.18);
+      pitGrad.addColorStop(0, s.phase === 'slide' ? '#0f4c2c' : '#0b2217');
+      pitGrad.addColorStop(0.7, '#040d08');
+      pitGrad.addColorStop(1, '#020604');
+      g.fillStyle = pitGrad;
       g.beginPath();
-      g.arc(cx, cy, R * 1.45, 0, TAU);
+      g.arc(cx, cy, R * 1.16, 0, TAU);
       g.fill();
 
-      // Levande Swish-ande i mittenkärnan bakom glaset (normal alpha-blend, ej screen!)
-      const spiritMood = s.phase === 'slide' ? 'dizzy' : dragState.spiritMoodTimer > 0 ? dragState.spiritMood : (s.layer === 1 ? 'dizzy' : (Math.sin(s.t * 0.9) > 0.3 ? 'laugh' : 'idle'));
-      const spImg = img(spiritPoseName(spiritMood));
-      const spiritSize = s.phase === 'slide' ? R * 0.86 : R * 0.56;
-      const bobY = Math.sin(s.t * 3.1) * 4;
-      const tilt = s.phase === 'slide' ? Math.sin(s.t * 7) * 0.22 : Math.sin(s.t * 2.0) * 0.08;
-      if (isReady(spImg)) {
-        g.save();
-        g.translate(cx, cy + bobY);
-        g.rotate(tilt);
-        g.globalAlpha = s.phase === 'slide' ? 0.98 : (s.layer === 1 ? 0.95 : 0.78);
-        g.shadowColor = spiritMood === 'dizzy' ? 'rgba(122,220,255,0.85)' : 'rgba(255,210,122,0.8)';
-        g.shadowBlur = 18;
-        g.drawImage(spImg, -spiritSize / 2, -spiritSize / 2, spiritSize, spiritSize);
-        g.restore();
-      }
+      // Fysiska mässings-kuggdrev nere i skiktet mellan ringarna
+      drawDeepPinions(g, cx, cy, R, s);
 
       // Steglös förhandsrotation under aktiv dragning
       const previewDelta = new Array(3).fill(0);
@@ -339,16 +378,17 @@ export function mount(ctx) {
         }
       }
 
+      // 3D-ringarna (eller 3D-valvöppning mellan Lager 1 och Lager 2)
       if (s.zooming) {
-        drawVaultRings(g, cx, cy, R * (1 + 1.3 * ease), 1 - ease, s, 0, previewDelta);
-        drawVaultRings(g, cx, cy, R * (0.43 + 0.57 * ease), ease, s, 1, previewDelta);
+        drawVaultRings3D(g, cx, cy, R * (1 + 1.45 * ease), 1 - ease, s, 0, previewDelta);
+        drawVaultRings3D(g, cx, cy, R * (0.38 + 0.62 * ease), ease, s, 1, previewDelta);
       } else if (s.phase === 'safe') {
-        drawVaultRings(g, cx, cy, R, 1, s, s.layer, previewDelta);
+        drawVaultRings3D(g, cx, cy, R, 1, s, s.layer, previewDelta);
       } else {
         g.save();
         g.translate(cx, cy);
-        g.rotate(s.t * 2.6);
-        g.strokeStyle = '#3fd783aa';
+        g.rotate(s.t * 2.4);
+        g.strokeStyle = '#3fd783cc';
         g.lineWidth = 4;
         for (let i = 0; i < 3; i++) {
           g.beginPath();
@@ -358,18 +398,22 @@ export function mount(ctx) {
         g.restore();
       }
 
+      // Välvd 3D-glaskupol i mitten med levande ande bakom glaset
+      drawGlassCupola(g, cx, cy, R, s);
+
+      // Gyllene ljusstråle rakt igenom vid upplåsning
       if (s.beamTimer > 0) {
         const a = clamp(s.beamTimer / 0.95, 0, 1);
         g.save();
         g.globalAlpha = a;
-        const grad = g.createLinearGradient(cx, cy - R * 1.6, cx, cy);
+        const grad = g.createLinearGradient(cx, cy - R * 1.65, cx, cy);
         grad.addColorStop(0, '#fff');
-        grad.addColorStop(0.5, '#ffd27a');
+        grad.addColorStop(0.45, '#ffd27a');
         grad.addColorStop(1, '#3fd783');
         g.strokeStyle = grad;
-        g.lineWidth = 10 * a;
+        g.lineWidth = 14 * a;
         g.shadowColor = '#ffd27a';
-        g.shadowBlur = 22;
+        g.shadowBlur = 26;
         g.beginPath();
         g.moveTo(cx, cy - R * 1.65);
         g.lineTo(cx, cy);
@@ -379,7 +423,7 @@ export function mount(ctx) {
 
       if (s.flashTimer > 0) {
         g.save();
-        g.fillStyle = `rgba(63, 215, 131, ${0.28 * (s.flashTimer / 0.9)})`;
+        g.fillStyle = `rgba(63, 215, 131, ${0.3 * (s.flashTimer / 0.9)})`;
         g.fillRect(0, 0, w, h);
         g.restore();
       }
@@ -388,6 +432,87 @@ export function mount(ctx) {
       updateControls(s);
     },
   });
+
+  function drawDeepPinions(g, cx, cy, R, s) {
+    // Små mekaniska mässingsdrev i skiktet mellan ringarna som roterar med systemet
+    const pinionSpots = [
+      { ang: Math.PI * 0.22, rad: R * 0.86, pr: R * 0.085, src: 0 },
+      { ang: -Math.PI * 0.78, rad: R * 0.86, pr: R * 0.085, src: 1 },
+      { ang: Math.PI * 0.76, rad: R * 0.58, pr: R * 0.075, src: 1 },
+      { ang: -Math.PI * 0.24, rad: R * 0.58, pr: R * 0.075, src: 2 },
+    ];
+    for (const p of pinionSpots) {
+      const px = cx + Math.cos(p.ang) * p.rad;
+      const py = cy + Math.sin(p.ang) * p.rad;
+      const rot = -(s.visualSteps[p.src] || 0) * STEP_RAD * 2.2;
+      g.save();
+      g.translate(px, py);
+      g.rotate(rot);
+      g.fillStyle = '#6f4c14';
+      g.strokeStyle = '#d4a64a88';
+      g.lineWidth = 1.5;
+      for (let t = 0; t < 8; t++) {
+        g.rotate(TAU / 8);
+        g.fillRect(p.pr * 0.78, -2.5, p.pr * 0.36, 5);
+      }
+      g.beginPath(); g.arc(0, 0, p.pr * 0.82, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = '#1b1104';
+      g.beginPath(); g.arc(0, 0, p.pr * 0.28, 0, TAU); g.fill();
+      g.restore();
+    }
+  }
+
+  function drawGlassCupola(g, cx, cy, R, s) {
+    const domeR = s.phase === 'slide' ? R * 0.54 : R * 0.33;
+    // Mjuk ljuskägla inuti kupolen
+    g.save();
+    const cone = g.createRadialGradient(cx, cy - domeR * 0.25, domeR * 0.05, cx, cy, domeR * 1.15);
+    cone.addColorStop(0, s.phase === 'slide' ? 'rgba(125,255,176,0.42)' : 'rgba(255,226,148,0.28)');
+    cone.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = cone;
+    g.beginPath(); g.arc(cx, cy, domeR * 1.15, 0, TAU); g.fill();
+
+    // Levande Swish-ande inuti kärnan (normal alpha-blend)
+    const spiritMood = s.phase === 'slide' ? 'dizzy' : dragState.spiritMoodTimer > 0 ? dragState.spiritMood : (s.layer === 1 ? 'dizzy' : (Math.sin(s.t * 0.9) > 0.3 ? 'laugh' : 'idle'));
+    const spImg = img(spiritPoseName(spiritMood));
+    const spiritSize = domeR * 1.65;
+    const bobY = Math.sin(s.t * 3.1) * 3.5;
+    const tilt = s.phase === 'slide' ? Math.sin(s.t * 7) * 0.22 : Math.sin(s.t * 2.0) * 0.08;
+    if (isReady(spImg)) {
+      g.save();
+      g.beginPath(); g.arc(cx, cy, domeR * 0.96, 0, TAU); g.clip();
+      g.translate(cx, cy + bobY);
+      g.rotate(tilt);
+      g.shadowColor = spiritMood === 'dizzy' ? 'rgba(122,220,255,0.85)' : 'rgba(255,210,122,0.8)';
+      g.shadowBlur = 16;
+      g.drawImage(spImg, -spiritSize / 2, -spiritSize / 2, spiritSize, spiritSize);
+      g.restore();
+    }
+
+    // Välvd 3D-glaskupol ovanpå anden (spegelblänk + tunn cyan/guld glasrand)
+    const glass = g.createRadialGradient(cx - domeR * 0.35, cy - domeR * 0.38, domeR * 0.05, cx, cy, domeR);
+    glass.addColorStop(0, 'rgba(255,255,255,0.42)');
+    glass.addColorStop(0.32, 'rgba(190,245,255,0.12)');
+    glass.addColorStop(0.82, 'rgba(12,48,36,0.14)');
+    glass.addColorStop(1, 'rgba(255,224,140,0.45)');
+    g.fillStyle = glass;
+    g.beginPath(); g.arc(cx, cy, domeR, 0, TAU); g.fill();
+
+    // Skarp välvd glasreflektion
+    g.strokeStyle = 'rgba(255,255,255,0.52)';
+    g.lineWidth = Math.max(2, domeR * 0.07);
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(cx, cy, domeR * 0.78, -Math.PI * 0.82, -Math.PI * 0.36);
+    g.stroke();
+
+    // Mässingsfattning runt glaskupolen
+    g.strokeStyle = '#d4a64a';
+    g.lineWidth = 3;
+    g.shadowColor = '#000'; g.shadowBlur = 10;
+    g.beginPath(); g.arc(cx, cy, domeR, 0, TAU); g.stroke();
+    g.restore();
+  }
 
   function updateControls(s) {
     if (s.phase === 'slide') {
@@ -407,14 +532,13 @@ export function mount(ctx) {
       hintEl.textContent = s.notice;
       hintEl.classList.toggle('warn', s.shakeTimer > 0);
     } else if (s.layer === 0) {
-      hintEl.textContent = 'Lager 1/2 — Rikta alla 3 skåror mot kl. 12';
+      hintEl.textContent = 'Lager 1/2 — Rikta alla 3 ädelstensskåror mot kl. 12';
       hintEl.classList.remove('warn');
     } else {
-      hintEl.textContent = 'Lager 2/2 — Hjulen går runt! Lås ett hjul vid kl. 12 med pinnen';
+      hintEl.textContent = 'Lager 2/2 — Hjulen går runt! Lås ett hjul vid kl. 12 med bulten';
       hintEl.classList.remove('warn');
     }
 
-    // Live kopplingsindikator
     const coup = getCoupling(s.layer, s.selectedRing, 1, s.pinnedRing);
     const drivenTxt = coup.map(([idx, d]) => `${RING_NAMES[idx]}${d < 0 ? ' (bakåt)' : ''}`).join(' + ') || 'Ingen';
     const lockPrefix = s.layer === 1 && s.pinnedRing !== null ? `🔒 ${RING_NAMES[s.pinnedRing]} låst • ` : '';
@@ -457,30 +581,35 @@ export function mount(ctx) {
     }
   }
 
-  function drawVaultRings(g, cx, cy, R, alpha, s, layerIdx, previewDelta) {
+  function drawVaultRings3D(g, cx, cy, R, alpha, s, layerIdx, previewDelta) {
     if (alpha <= 0.01) return;
     const radii = [R * 1.0, R * 0.72, R * 0.45];
-    const widths = [R * 0.21, R * 0.19, R * 0.17];
+    const widths = [R * 0.21, R * 0.19, R * 0.16];
     const teethCounts = [24, 18, 12];
-    const palettes = [
-      { ring: '#1f5e3b', rim: '#d4a64a', glow: '#ffd27a' },
-      { ring: '#1f4f73', rim: '#a8dcfa', glow: '#9ae6ff' },
-      { ring: '#734b12', rim: '#ffd27a', glow: '#ffe79e' },
+    // Borstad mässing, frostsilver, polerat guld
+    const metals = [
+      { dark: '#4a310a', mid: '#a87624', light: '#ffe399', rim: '#f4c762', glow: '#ffd27a' },
+      { dark: '#294052', mid: '#789db8', light: '#e8f6ff', rim: '#c4e4fa', glow: '#9ae6ff' },
+      { dark: '#5e3906', mid: '#c98a1c', light: '#fff2b2', rim: '#ffd978', glow: '#ffe79e' },
     ];
 
     g.save();
     g.globalAlpha = alpha;
 
-    // Fast gyllene låskolv/sikte rakt upp vid kl. 12
+    // Fast 3D-mässingssikte rakt upp vid kl. 12
     g.save();
     g.translate(cx, cy);
-    g.fillStyle = '#ffd27a';
+    const triGrad = g.createLinearGradient(-R * 0.09, -R * 1.36, R * 0.09, -R * 1.14);
+    triGrad.addColorStop(0, '#fff2b8');
+    triGrad.addColorStop(0.5, '#d49a2a');
+    triGrad.addColorStop(1, '#6b4408');
+    g.fillStyle = triGrad;
     g.shadowColor = '#ffd27a';
-    g.shadowBlur = 12;
+    g.shadowBlur = 14;
     g.beginPath();
-    g.moveTo(0, -R * 1.15);
-    g.lineTo(-R * 0.08, -R * 1.32);
-    g.lineTo(R * 0.08, -R * 1.32);
+    g.moveTo(0, -R * 1.13);
+    g.lineTo(-R * 0.09, -R * 1.34);
+    g.lineTo(R * 0.09, -R * 1.34);
     g.closePath();
     g.fill();
     g.restore();
@@ -488,7 +617,7 @@ export function mount(ctx) {
     for (let i = 0; i < 3; i++) {
       const r = radii[i];
       const lw = widths[i];
-      const pal = palettes[i];
+      const m = metals[i];
       const stepVal = layerIdx === s.layer ? (s.visualSteps[i] + (previewDelta[i] || 0)) : s.rings[i];
       const shakeOff = s.shakeTimer > 0 && s.shakeRing === i ? Math.sin(s.t * 55) * 0.08 * (s.shakeTimer / 0.45) : 0;
       const rot = stepVal * STEP_RAD + shakeOff;
@@ -498,61 +627,106 @@ export function mount(ctx) {
       const isPinned = layerIdx === 1 && s.layer === 1 && s.pinnedRing === i;
 
       g.save();
-      // Tydlig fokusmarkering: aktiv ring lyser varmt guld, övriga två tonas ner en aning
-      g.globalAlpha = alpha * (isSelected ? 1.0 : 0.78);
+      g.globalAlpha = alpha * (isSelected ? 1.0 : 0.84);
       g.translate(cx, cy);
       g.rotate(rot);
 
-      g.fillStyle = pal.rim;
+      // Djup skugga ner på underliggande lager (skapar påtagligt 3D-djup!)
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,0.88)';
+      g.shadowBlur = 18;
+      g.shadowOffsetY = 6;
+
+      // Djupa utskurna metallkuggar
+      g.fillStyle = m.mid;
       const nTeeth = teethCounts[i];
-      const toothLen = lw * 0.28;
-      const toothW = (TAU * r) / (nTeeth * 2.4);
+      const toothLen = lw * 0.30;
+      const toothW = (TAU * r) / (nTeeth * 2.35);
       for (let t = 0; t < nTeeth; t++) {
         const a = (t / nTeeth) * TAU;
         g.save();
         g.rotate(a);
-        g.fillRect(r + lw * 0.42, -toothW / 2, toothLen, toothW);
+        g.fillRect(r + lw * 0.40, -toothW / 2, toothLen, toothW);
         g.restore();
       }
 
+      // Flerskiktad metallisk 3D-ringgradient
+      const ringGrad = g.createLinearGradient(-r, -r, r, r);
+      ringGrad.addColorStop(0, m.light);
+      ringGrad.addColorStop(0.28, m.mid);
+      ringGrad.addColorStop(0.55, m.dark);
+      ringGrad.addColorStop(0.82, m.mid);
+      ringGrad.addColorStop(1, m.light);
       g.lineWidth = lw;
-      g.strokeStyle = pal.ring;
+      g.strokeStyle = ringGrad;
       g.beginPath();
       g.arc(0, 0, r, 0, TAU);
       g.stroke();
-
-      // Varm gyllene fokusring på aktiv ring
-      g.save();
-      g.lineWidth = isSelected ? 4 : 1.5;
-      g.strokeStyle = isSelected ? '#ffd27a' : pal.rim;
-      if (isSelected) {
-        g.shadowColor = '#ffd27a';
-        g.shadowBlur = 16;
-      }
-      g.beginPath();
-      g.arc(0, 0, r + lw * 0.48, 0, TAU);
-      g.stroke();
       g.restore();
 
+      // Inre och yttre fasade 3D-kanter (bevel highlights)
+      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,255,255,0.42)';
+      g.beginPath(); g.arc(0, 0, r + lw * 0.46, -Math.PI * 0.9, Math.PI * 0.1); g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,0.62)';
+      g.beginPath(); g.arc(0, 0, r - lw * 0.46, 0, TAU); g.stroke();
+
+      // Rörligt spegelblänk längs metallen
+      const glintAng = Math.sin(s.t * 1.1 + i * 1.4) * 0.9 - Math.PI * 0.4;
+      g.strokeStyle = 'rgba(255,250,220,0.55)';
+      g.lineWidth = lw * 0.24;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(0, 0, r, glintAng - 0.18, glintAng + 0.18);
+      g.stroke();
+
+      // Varm gyllene fokusring på aktiv ring
+      if (isSelected) {
+        g.save();
+        g.lineWidth = 3.5;
+        g.strokeStyle = '#ffd27a';
+        g.shadowColor = '#ffd27a';
+        g.shadowBlur = 16;
+        g.beginPath();
+        g.arc(0, 0, r + lw * 0.50, 0, TAU);
+        g.stroke();
+        g.restore();
+      }
+
+      // 6 försänkta indexnitar längs ringen
       for (let st = 0; st < STEPS; st++) {
         const a = TOP + st * STEP_RAD;
-        g.fillStyle = st === 0 ? (atZero ? '#3fd783' : '#fff') : 'rgba(255,255,255,0.28)';
+        g.fillStyle = st === 0 ? (atZero ? '#3fd783' : '#fff7d4') : 'rgba(10,16,12,0.55)';
         g.beginPath();
-        g.arc(Math.cos(a) * r, Math.sin(a) * r, st === 0 ? lw * 0.22 : lw * 0.1, 0, TAU);
+        g.arc(Math.cos(a) * r, Math.sin(a) * r, st === 0 ? lw * 0.20 : lw * 0.10, 0, TAU);
         g.fill();
       }
 
-      // Glödande nyckelskåra vid vinkel 0 + lysande nyckelhål i Lager 2 när ringen står på 0
+      // Lysande ädelstens-nyckelskåra vid vinkel 0 (smaragdgrön vid kl. 12!)
       g.save();
-      const slotCol = atZero ? '#3fd783' : pal.glow;
-      g.fillStyle = slotCol;
-      g.shadowColor = slotCol;
-      g.shadowBlur = atZero ? 18 : 10;
+      const gemGrad = g.createLinearGradient(-lw * 0.24, -r - lw * 0.5, lw * 0.24, -r + lw * 0.5);
+      if (atZero) {
+        gemGrad.addColorStop(0, '#c2ffe0');
+        gemGrad.addColorStop(0.5, '#2ecc71');
+        gemGrad.addColorStop(1, '#0b5e2e');
+      } else {
+        gemGrad.addColorStop(0, '#fff9d6');
+        gemGrad.addColorStop(0.5, m.glow);
+        gemGrad.addColorStop(1, m.dark);
+      }
+      g.fillStyle = gemGrad;
+      g.shadowColor = atZero ? '#3fd783' : m.glow;
+      g.shadowBlur = atZero ? 22 : 10;
       g.beginPath();
-      g.roundRect(-lw * 0.22, -r - lw * 0.52, lw * 0.44, lw * 1.04, 4);
+      g.roundRect(-lw * 0.23, -r - lw * 0.50, lw * 0.46, lw * 1.0, 5);
       g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.65)';
+      g.lineWidth = 1.2;
+      g.stroke();
+
+      // Nyckelhål i Lager 2 när ringen står på kl. 12
       if (layerIdx === 1 && s.layer === 1 && atZero && !isPinned) {
-        g.fillStyle = '#1b1000';
+        g.fillStyle = '#0f0a00';
         g.beginPath();
         g.arc(0, -r - lw * 0.08, lw * 0.13, 0, TAU);
         g.fill();
@@ -561,8 +735,8 @@ export function mount(ctx) {
       g.restore();
 
       if (isLinked && !isPinned) {
-        g.lineWidth = lw * 0.35;
-        g.strokeStyle = `rgba(255, 224, 130, ${0.75 * (s.linkTimer / 0.35)})`;
+        g.lineWidth = lw * 0.32;
+        g.strokeStyle = `rgba(255, 224, 130, ${0.72 * (s.linkTimer / 0.35)})`;
         g.beginPath();
         g.arc(0, 0, r, 0, TAU);
         g.stroke();
@@ -572,54 +746,59 @@ export function mount(ctx) {
         g.strokeStyle = '#ffd27a';
         g.lineWidth = 3.5;
         g.beginPath();
-        g.arc(0, -r, lw * 0.44, 0, TAU);
+        g.arc(0, -r, lw * 0.46, 0, TAU);
         g.stroke();
       }
 
       g.restore();
     }
 
-    // Kopplingsblixt-linje mellan påverkade (olåsta) ringar
+    // Lysande energilänk mellan kopplade (olåsta) ringar i djupet
     const activeLinks = s.linkRings.filter((idx) => !(layerIdx === 1 && s.pinnedRing === idx));
     if (layerIdx === s.layer && s.linkTimer > 0 && activeLinks.length >= 2) {
       const la = s.linkTimer / 0.35;
       g.save();
       g.strokeStyle = `rgba(255, 215, 110, ${la})`;
-      g.lineWidth = 3.5;
+      g.lineWidth = 4;
       g.shadowColor = '#ffd27a';
-      g.shadowBlur = 14;
+      g.shadowBlur = 16;
       const minR = Math.min(...activeLinks.map((idx) => radii[idx]));
       const maxR = Math.max(...activeLinks.map((idx) => radii[idx]));
       g.beginPath();
       g.moveTo(cx, cy - maxR);
-      g.lineTo(cx - 5, cy - (maxR + minR) / 2);
-      g.lineTo(cx + 5, cy - (maxR + minR) / 2);
+      g.lineTo(cx - 6, cy - (maxR + minR) / 2);
+      g.lineTo(cx + 6, cy - (maxR + minR) / 2);
       g.lineTo(cx, cy - minR);
       g.stroke();
       g.restore();
     }
 
-    // Synlig 3D-mässingsbult vid kl. 12 i Lager 2
+    // Fysisk 3D-mässingsbult ovanför kl. 12 i Lager 2 som glider ner i nyckelhålet
     if (layerIdx === 1 && s.layer === 1) {
       const canPin = pinnableRings(s).length > 0;
-      if (s.pinnedRing !== null) {
-        const pr = radii[s.pinnedRing];
+      const slide = dragState.pinSlide;
+      if (s.pinnedRing !== null || slide > 0.02) {
+        const pr = s.pinnedRing !== null ? radii[s.pinnedRing] : radii[0];
+        const boltTop = cy - R * 1.40;
+        const boltLen = 18 + (R * 1.40 - pr + 12) * Math.max(0.15, slide);
         g.save();
-        const boltGrad = g.createLinearGradient(cx - 6, 0, cx + 6, 0);
-        boltGrad.addColorStop(0, '#9c6812');
-        boltGrad.addColorStop(0.45, '#fff1b5');
-        boltGrad.addColorStop(1, '#a87018');
+        const boltGrad = g.createLinearGradient(cx - 8, 0, cx + 8, 0);
+        boltGrad.addColorStop(0, '#6e4508');
+        boltGrad.addColorStop(0.35, '#fff4be');
+        boltGrad.addColorStop(0.68, '#d49a2a');
+        boltGrad.addColorStop(1, '#5a3605');
         g.fillStyle = boltGrad;
-        g.strokeStyle = '#3d2400';
+        g.strokeStyle = '#331d00';
         g.lineWidth = 2;
         g.shadowColor = '#ffd27a';
-        g.shadowBlur = 16;
+        g.shadowBlur = 18;
         g.beginPath();
-        g.roundRect(cx - 6, cy - R * 1.32, 12, R * 1.32 - pr + 12, 6);
+        g.roundRect(cx - 7.5, boltTop, 15, boltLen, 7);
         g.fill();
         g.stroke();
+        // Kraftigt 3D-bulthuvud
         g.beginPath();
-        g.arc(cx, cy - R * 1.33, 12, 0, TAU);
+        g.arc(cx, boltTop, 13, 0, TAU);
         g.fill();
         g.stroke();
         g.restore();
@@ -627,17 +806,21 @@ export function mount(ctx) {
         const pulse = 0.72 + 0.28 * Math.sin(s.t * 6);
         g.save();
         g.globalAlpha = alpha * pulse;
-        g.fillStyle = '#ffd27a';
+        const headGrad = g.createRadialGradient(cx - 4, cy - R * 1.40 - 4, 2, cx, cy - R * 1.40, 14);
+        headGrad.addColorStop(0, '#fff7cf');
+        headGrad.addColorStop(0.6, '#f2b13e');
+        headGrad.addColorStop(1, '#7a4b09');
+        g.fillStyle = headGrad;
         g.shadowColor = '#ffd27a';
-        g.shadowBlur = 14;
+        g.shadowBlur = 16;
         g.beginPath();
-        g.arc(cx, cy - R * 1.33, 12, 0, TAU);
+        g.arc(cx, cy - R * 1.40, 14, 0, TAU);
         g.fill();
         g.fillStyle = '#2a1600';
         g.font = 'bold 12px sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText('📍', cx, cy - R * 1.33);
+        g.fillText('📍', cx, cy - R * 1.40);
         g.restore();
       }
     }

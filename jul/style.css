@@ -347,4 +347,30 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .ar-portal.sucking .ar-portal-btn{transform:scale(1.18)}
 @keyframes arRingSpin{to{transform:rotate(360deg)}}
 
+/* ===== ORDER #012 Etapp B: Interaktiv Instagram, Frysta isrutor i Candy Crush & 3D Swish-valv ===== */
+.ig-phase-banner{position:absolute;left:12px;right:12px;top:calc(var(--sat) + 106px);z-index:6;text-align:center;font-size:13px;font-weight:800;color:#fff7df;background:#0e0b1fcc;border:1px solid #ffd27a55;border-radius:12px;padding:6px 10px;text-shadow:0 1px 4px #000;pointer-events:none;transition:border-color .2s,background .2s}
+.ig-phase-banner.shoot{background:#0b3a22dd;border-color:#3fd783;color:#b8ffda}
+.ig-actor.ig-hidden-spirit{opacity:.38;filter:blur(1.5px) brightness(.75);transition:opacity .25s,filter .25s}
+.ig-actor.ig-revealed-spirit{opacity:1;filter:drop-shadow(0 0 22px #7dffb0) drop-shadow(0 0 14px #ffd27a);animation:igRevealPop .35s ease-out}
+@keyframes igRevealPop{0%{transform:scale(.6)}70%{transform:scale(1.26)}100%{transform:scale(1.18)}}
+.ig-replies{position:absolute;left:10px;right:10px;bottom:calc(var(--sab) + 132px);z-index:9;display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
+.ig-reply{border:1px solid #ffd27a88;background:linear-gradient(180deg,#2b1742ee,#160b26f2);color:#fff6dc;font-size:13px;font-weight:800;padding:9px 13px;border-radius:999px;box-shadow:0 4px 16px #0009;cursor:pointer;touch-action:manipulation;transition:transform .12s,border-color .15s,box-shadow .15s}
+.ig-reply:active{transform:scale(.95)}
+.ig-reply.help-correct{border-color:#3fd783;background:linear-gradient(180deg,#186a3dee,#0a361ff2);box-shadow:0 0 18px #3fd783cc;animation:pulse 1.1s infinite}
+.ig-chat-interactive{bottom:calc(var(--sab) + 14px);right:66px;max-height:112px;overflow:hidden}
+
+/* Candy Crush 6 frysta isrutor (2x3-zon rad 2-3, kol 1-3) + instängd ande bakom isen */
+.cc-ice-prison{position:absolute;left:calc(8px + 100% / 6);top:calc(8px + 100% / 3);width:calc((100% - 16px) * 0.5);height:calc((100% - 16px) * 0.3333);z-index:1;pointer-events:none;border-radius:16px;background:radial-gradient(ellipse at 50% 50%,rgba(122,220,255,.32),rgba(18,58,108,.45) 75%,transparent 100%);box-shadow:inset 0 0 22px rgba(175,240,255,.55);transition:opacity .35s ease}
+.spirit-board-trapped{left:50%;top:52%;z-index:1}
+.cc-board{position:relative;z-index:2}
+.cc-tile.cc-ice-2,.cc-tile.cc-ice-1{box-shadow:inset 0 0 0 2px rgba(190,244,255,.92),inset 0 0 16px rgba(110,218,255,.8),0 0 10px rgba(122,220,255,.45)}
+.cc-tile.cc-ice-2::before{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;background:linear-gradient(135deg,rgba(235,252,255,.72) 0%,rgba(126,216,255,.36) 48%,rgba(255,255,255,.58) 100%);border:2px solid #d4f6ff}
+.cc-tile.cc-ice-1::before{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;background:linear-gradient(38deg,transparent 46%,#fffd 48%,transparent 50%),linear-gradient(128deg,transparent 42%,#fffb 44%,transparent 46%),linear-gradient(135deg,rgba(205,244,255,.36),rgba(100,204,255,.22));border:1.5px dashed #a8ecff}
+.cc-shard{position:absolute;width:10px;height:14px;margin:-7px 0 0 -5px;background:linear-gradient(135deg,#fff,#9fe4ff 60%,#4db8ff);clip-path:polygon(50% 0%,100% 42%,65% 100%,12% 72%);box-shadow:0 0 10px #9fe4ff;transition:transform .38s cubic-bezier(.2,.8,.3,1),opacity .38s ease-in;pointer-events:none}
+
+/* Swish 3D-kassaskåp */
+.sw-vault-3d{perspective:900px;transform-style:preserve-3d}
+.sw-vault-canvas{transform-style:preserve-3d;will-change:transform;transition:transform .08s linear}
+
+
 

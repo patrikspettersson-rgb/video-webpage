@@ -1,15 +1,81 @@
 /**
- * Jul-Crush 6x6-motor (ORDER #011, Scen 8 — ren logik, ingen DOM).
+ * Jul-Crush 6x6-motor (ORDER #012, Scen 8 — ren logik, ingen DOM).
+ * 6 frysta isrutor (ice: 2 -> 1 -> 0) i en 2x3-zon (rad 2-3, kolumn 1-3) + 14 drag.
  * Stöder vanliga godisbitar (0..4) och specialgodis på brädet:
- *  - 'striped-h' / 'striped-v' (4-i-rad -> randig polkagris, -2 HP vid aktivering)
- *  - 'colorbomb' (5-i-rad / L / T -> julgranskula/färgbomb, -3 HP mot valfri granne)
- *  - special + special-kombo (-3 HP)
+ *  - 'striped-h' / 'striped-v' (4-i-rad -> randig polkagris, -2 på isrutor i strålen)
+ *  - 'colorbomb' (5-i-rad / L / T -> julgranskula/färgbomb, -2 på träffade isrutor)
+ *  - special + special-kombo (-2 på träffade isrutor)
+ *  - vanlig 3-i-rad ger -1 direkt på isrutan OCH -1 på ortogonalt angränsande isrutor.
  */
 export const SIZE = 6;
 export const CELLS = SIZE * SIZE;
 export const TYPES = 5;
-export const MAX_HP = 6;
-export const MAX_MOVES = 10;
+export const MAX_MOVES = 14;
+export const ICE_INDICES = [13, 14, 15, 19, 20, 21]; // Rad 2-3, kolumn 1-3 (2x3-zon)
+export const MAX_HP = ICE_INDICES.length; // 6 frysta isrutor
+
+export function createIceGrid() {
+  const ice = new Array(CELLS).fill(0);
+  for (const idx of ICE_INDICES) ice[idx] = 2;
+  return ice;
+}
+
+export function countFrozenTiles(ice) {
+  if (!ice) return 0;
+  let n = 0;
+  for (let i = 0; i < ice.length; i++) if (ice[i] > 0) n++;
+  return n;
+}
+
+export function totalIceLayers(ice) {
+  if (!ice) return 0;
+  let sum = 0;
+  for (let i = 0; i < ice.length; i++) sum += Math.max(0, ice[i] || 0);
+  return sum;
+}
+
+/**
+ * Beräknar isskada från en kaskad/explosion:
+ *  - specialCells: direkt specialexplosion -> -2 (krossar hela rutan direkt)
+ *  - cleared: vanlig matchad ruta -> -1, samt -1 på ortogonalt angränsande frysta rutor
+ */
+export function applyIceDamage(ice, cleared = [], specialCells = []) {
+  if (!ice) return { ice: null, iceBroken: [], shattered: false, remainingIce: 0 };
+  const next = ice.slice();
+  const dmg = new Map();
+  const specSet = new Set(specialCells);
+
+  for (const idx of cleared) {
+    const isSpec = specSet.has(idx);
+    if (next[idx] > 0) {
+      dmg.set(idx, Math.max(dmg.get(idx) || 0, isSpec ? 2 : 1));
+    }
+    // Ortogonalt angränsande isrutor tar -1 så spelaren aldrig fastnar på sista rutan
+    for (const nb of neighbors(idx)) {
+      if (next[nb] > 0) {
+        dmg.set(nb, Math.max(dmg.get(nb) || 0, 1));
+      }
+    }
+  }
+  for (const idx of specSet) {
+    if (next[idx] > 0) {
+      dmg.set(idx, Math.max(dmg.get(idx) || 0, 2));
+    }
+  }
+
+  const iceBroken = [];
+  let shattered = false;
+  for (const [idx, amount] of dmg.entries()) {
+    const before = next[idx];
+    const after = Math.max(0, before - amount);
+    if (after !== before) {
+      next[idx] = after;
+      iceBroken.push({ idx, before, after });
+      if (after === 0) shattered = true;
+    }
+  }
+  return { ice: next, iceBroken, shattered, remainingIce: countFrozenTiles(next) };
+}
 
 export function cellType(v) {
   if (typeof v === 'number') return v;
@@ -49,7 +115,6 @@ export function neighbors(i) {
 
 /**
  * Hittar alla horisontella & vertikala 3+-serier och slår ihop korsande serier (L/T) av samma typ.
- * Returnerar { matchedSet, groups: [{ kind: 'match3'|'striped'|'colorbomb', damage, cells, origin, dir, color, spawnSpecial }] }.
  */
 export function analyzeMatches(grid, preferredOrigins = []) {
   const runs = [];
@@ -203,10 +268,6 @@ export function allMoves(grid) {
   return out;
 }
 
-/**
- * Radvis gravitation: flyttar kvarvarande bitar nedåt och fyller på uppifrån.
- * Returnerar { grid, falls } där falls[idx] är antal rader biten föll (0..SIZE).
- */
 export function applyGravityWithFalls(grid, rng = Math.random) {
   const out = grid.slice();
   const falls = new Array(CELLS).fill(0);
@@ -244,8 +305,8 @@ function expandStriped(idx, special, set) {
   }
 }
 
-/** Utför ett direkt specialbyte (färgbomb eller special+special-kombo). */
-export function executeSpecialSwap(grid, a, b, rng = Math.random) {
+/** Utför ett direkt specialbyte (färgbomb eller special+special-kombo) — alla rensade rutor slår -2 på is. */
+export function executeSpecialSwap(grid, a, b, rng = Math.random, ice = null) {
   const next = grid.slice();
   [next[a], next[b]] = [next[b], next[a]];
   const va = next[a], vb = next[b];
@@ -274,14 +335,12 @@ export function executeSpecialSwap(grid, a, b, rng = Math.random) {
       }
     }
   } else if (sa && sb) {
-    // Två randiga polkagrisar -> korsrensning i bägge riktningar!
     kind = 'cross-blast';
     expandStriped(b, 'striped-h', clearedSet);
     expandStriped(b, 'striped-v', clearedSet);
     beams.push({ idx: b, special: 'striped-h' }, { idx: b, special: 'striped-v' });
   }
 
-  // Kedjereaktion om en rensad ruta också innehåller ett specialgodis
   const queue = [...clearedSet];
   const triggered = new Set();
   while (queue.length) {
@@ -300,6 +359,7 @@ export function executeSpecialSwap(grid, a, b, rng = Math.random) {
   }
 
   const cleared = [...clearedSet];
+  const iceRes = applyIceDamage(ice, cleared, cleared);
   for (const idx of cleared) next[idx] = -1;
   const { grid: refilled, falls } = applyGravityWithFalls(next, rng);
   return {
@@ -311,16 +371,33 @@ export function executeSpecialSwap(grid, a, b, rng = Math.random) {
     beams,
     groups: [{ kind, damage, cells: cleared, origin: b }],
     spawned: [],
+    ...iceRes,
   };
 }
 
-/** Utför ett kaskadsteg på brädet (skapande/utlösning av specialgodis + gravitation + påfyllning). */
-export function stepCascade(grid, rng = Math.random, preferredOrigins = []) {
+/** Utför ett kaskadsteg på brädet (match + special + isbrytning + gravitation + påfyllning). */
+export function stepCascade(grid, rng = Math.random, preferredOrigins = [], ice = null) {
   const { groups } = analyzeMatches(grid, preferredOrigins);
-  if (!groups.length) return { matched: false, grid, falls: new Array(CELLS).fill(0), cleared: [], damage: 0, groups: [], beams: [], spawned: [] };
+  if (!groups.length) {
+    return {
+      matched: false,
+      grid,
+      falls: new Array(CELLS).fill(0),
+      cleared: [],
+      damage: 0,
+      groups: [],
+      beams: [],
+      spawned: [],
+      ice,
+      iceBroken: [],
+      shattered: false,
+      remainingIce: countFrozenTiles(ice),
+    };
+  }
 
   const next = grid.slice();
   const clearedSet = new Set();
+  const specialHitSet = new Set();
   const spawnMap = new Map();
   const beams = [];
   let damage = 0;
@@ -329,21 +406,22 @@ export function stepCascade(grid, rng = Math.random, preferredOrigins = []) {
     let groupDmg = g.damage;
     g.cells.forEach((idx) => clearedSet.add(idx));
     if (g.spawnSpecial) spawnMap.set(g.origin, g.spawnSpecial);
-    // Om någon befintlig specialbit ingick i matchen triggas den nu!
     for (const idx of g.cells) {
       const sp = cellSpecial(grid[idx]);
       if (sp === 'striped-h' || sp === 'striped-v') {
-        expandStriped(idx, sp, clearedSet);
+        const beamCells = new Set();
+        expandStriped(idx, sp, beamCells);
+        beamCells.forEach((c) => { clearedSet.add(c); specialHitSet.add(c); });
         beams.push({ idx, special: sp });
         groupDmg = Math.max(groupDmg, 2);
       } else if (sp === 'colorbomb') {
+        g.cells.forEach((c) => specialHitSet.add(c));
         groupDmg = Math.max(groupDmg, 3);
       }
     }
     damage += groupDmg;
   }
 
-  // Kedjereaktion för eventuella extra specialgodis som träffades av strålen
   const queue = [...clearedSet];
   const triggered = new Set();
   while (queue.length) {
@@ -353,7 +431,9 @@ export function stepCascade(grid, rng = Math.random, preferredOrigins = []) {
     const sp = cellSpecial(grid[idx]);
     if (sp === 'striped-h' || sp === 'striped-v') {
       const before = clearedSet.size;
-      expandStriped(idx, sp, clearedSet);
+      const beamCells = new Set();
+      expandStriped(idx, sp, beamCells);
+      beamCells.forEach((c) => { clearedSet.add(c); specialHitSet.add(c); });
       if (!beams.some((b) => b.idx === idx)) beams.push({ idx, special: sp });
       if (clearedSet.size > before) {
         for (const c of clearedSet) if (!triggered.has(c)) queue.push(c);
@@ -362,6 +442,7 @@ export function stepCascade(grid, rng = Math.random, preferredOrigins = []) {
   }
 
   const cleared = [...clearedSet];
+  const iceRes = applyIceDamage(ice, cleared, [...specialHitSet]);
   for (const idx of cleared) next[idx] = -1;
   for (const [origin, spCell] of spawnMap.entries()) {
     next[origin] = spCell;
@@ -376,10 +457,10 @@ export function stepCascade(grid, rng = Math.random, preferredOrigins = []) {
     groups,
     beams,
     spawned: [...spawnMap.keys()],
+    ...iceRes,
   };
 }
 
-/** Genererar ett 6x6 startbräde utan färdiga 3-i-rad och med minst minMoves giltiga drag. */
 export function createBoard(rng = Math.random, minMoves = 3) {
   for (let attempt = 0; attempt < 200; attempt++) {
     const g = new Array(CELLS);
@@ -411,7 +492,6 @@ export function createBoard(rng = Math.random, minMoves = 3) {
   ];
 }
 
-/** Blandar om brädet om 0 giltiga drag finns. Returnerar { grid, shuffled }. */
 export function ensurePlayable(grid, rng = Math.random, minMoves = 2) {
   if (allMoves(grid).length > 0 && findMatches(grid).size === 0) {
     return { grid, shuffled: false };
@@ -429,31 +509,39 @@ export function ensurePlayable(grid, rng = Math.random, minMoves = 2) {
   return { grid: createBoard(rng, Math.max(3, minMoves)), shuffled: true };
 }
 
-/** Väljer bästa giltiga draget (prioriterar färgbomb/special > 4-raket > vanlig 3-match). */
-export function bestMove(grid) {
+/** Väljer bästa giltiga draget — prioriterar drag som krossar frysta isrutor! */
+export function bestMove(grid, ice = null) {
   const moves = allMoves(grid);
   if (!moves.length) return null;
   let best = moves[0], bestScore = -1;
   for (const [a, b] of moves) {
     if (isSpecialSwap(grid, a, b)) {
       const sa = cellSpecial(grid[a]), sb = cellSpecial(grid[b]);
-      const sc = (sa === 'colorbomb' || sb === 'colorbomb') ? 100 : 60;
+      const sc = (sa === 'colorbomb' || sb === 'colorbomb') ? 160 : 120;
       if (sc > bestScore) { bestScore = sc; best = [a, b]; }
       continue;
     }
     const t = grid.slice();
     [t[a], t[b]] = [t[b], t[a]];
-    const { groups } = analyzeMatches(t);
-    const score = groups.reduce((acc, g) => acc + (g.kind === 'colorbomb' ? 50 : g.kind === 'striped' ? 25 : 10) + g.cells.length, 0);
+    const { matchedSet, groups } = analyzeMatches(t);
+    let score = groups.reduce((acc, g) => acc + (g.kind === 'colorbomb' ? 50 : g.kind === 'striped' ? 25 : 10) + g.cells.length, 0);
+    if (ice) {
+      const { iceBroken } = applyIceDamage(ice, [...matchedSet], []);
+      for (const hit of iceBroken) {
+        score += hit.after === 0 ? 60 : 35;
+      }
+    }
     if (score > bestScore) { bestScore = score; best = [a, b]; }
   }
   return best;
 }
 
 export function newState(rng = Math.random) {
+  const ice = createIceGrid();
   return {
     grid: createBoard(rng, 3),
-    hp: MAX_HP,
+    ice,
+    hp: countFrozenTiles(ice),
     moves: MAX_MOVES,
     busy: false,
     won: false,

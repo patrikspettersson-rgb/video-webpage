@@ -1,11 +1,11 @@
-/** Scen 8 — Jul-Crush 6×6 (ORDER #011): äkta specialgodis på brädet, realtidsdrag, radvis gravitation & ande i issköld. */
+/** Scen 8 — Jul-Crush 6×6 (ORDER #012): 6 frysta isrutor (2×3) direkt på brädet, 14 drag, specialgodis, realtidsdrag & anti-frys. */
 import { createApp } from './common.js';
 import { el } from '../util.js';
 import { createSpiritActor } from '../spirit.js';
 import {
   SIZE, CELLS, MAX_HP,
   cellType, cellSpecial, newState, isValidSwap, isSpecialSwap,
-  executeSpecialSwap, neighbors, stepCascade, ensurePlayable, bestMove,
+  executeSpecialSwap, neighbors, stepCascade, ensurePlayable, bestMove, countFrozenTiles,
 } from './candy-engine.js';
 
 const EMOJI = ['🍭', '🍯', '⭐', '🎄', '💎'];
@@ -16,6 +16,7 @@ export function mount(ctx) {
   let timers = [];
   let watchdog = null;
   let spirit = null;
+  let boardSpirit = null;
   const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
   const clearTimers = () => {
     timers.forEach(clearTimeout);
@@ -33,14 +34,14 @@ export function mount(ctx) {
       status: 'play',
       sel: -1,
       hint: null,
-      help,
+      help: Boolean(help),
       last: [],
       falls: new Array(CELLS).fill(0),
       spawned: [],
       popText: '',
       idle: 0,
       shiverT: 2.4,
-      msg: 'Dra en godisbit mot grannen — 4 ger polkagris, 5/L/T ger färgbomb!',
+      msg: 'Krossa alla 6 frysta isrutor på brädet! Matcha på eller intill isen ❄️',
     }),
     reduce(s, a) {
       if (a.type === 'tick') {
@@ -50,27 +51,40 @@ export function mount(ctx) {
           s.shiverT = 4.2;
           if (s.hp > 2) {
             spirit?.react('shiver');
+            boardSpirit?.react('shiver');
             ctx.audio.playSpiritVoice?.('shiver');
           } else {
             spirit?.setMood('dizzy');
+            boardSpirit?.setMood('dizzy');
           }
         }
         if (s.busy) return s;
         const idle = (s.idle || 0) + a.dt;
         if (idle >= 4 && !s.hint) {
-          return { ...s, idle, hint: bestMove(s.grid) };
+          return { ...s, idle, hint: bestMove(s.grid, s.ice) };
         }
         return { ...s, idle };
       }
       if (a.type === 'nisse') {
-        const extra = s.help ? 0 : 3;
+        const extra = s.help ? 0 : 4;
+        const nextIce = s.ice.map((v) => (v > 0 ? Math.max(0, v - 1) : 0));
+        const hp = countFrozenTiles(nextIce);
+        const won = hp <= 0;
+        if (hp < s.hp) ctx.audio.playIceCrack?.(true);
+        if (won) ctx.audio.sfx('fanfare');
         return {
           ...s,
           help: true,
+          ice: nextIce,
+          hp,
           moves: s.moves + extra,
-          hint: bestMove(s.grid),
+          won,
+          status: won ? 'win' : s.status,
+          hint: won ? null : bestMove(s.grid, nextIce),
           idle: 0,
-          msg: extra ? '🎅 Nisse gav +3 extra drag och visar bästa bytet!' : '🎅 Bästa bytet blinkar!',
+          msg: won
+            ? '💥 Nisse smälte sista isen! Swish-anden är fri!'
+            : (extra ? '🎅 Nisse gav +4 drag & smälte 1 lager is!' : '🎅 Nisse smälte 1 lager is och visar bästa bytet!'),
         };
       }
       if (a.type === 'invalidSwap') {
@@ -79,7 +93,7 @@ export function mount(ctx) {
           ...s,
           sel: -1,
           idle: 0,
-          msg: 'Inget match — studsar tillbaka (drag sparas)!',
+          msg: 'Ingen match — studsar tillbaka (drag sparas)!',
         };
       }
       if (a.type === 'beginSwap') {
@@ -98,7 +112,7 @@ export function mount(ctx) {
           falls: new Array(CELLS).fill(0),
           spawned: [],
           idle: 0,
-          msg: 'Krossar isskölden…',
+          msg: 'Krossar isen…',
         };
       }
       if (a.type === 'specialMove') {
@@ -118,8 +132,9 @@ export function mount(ctx) {
         };
       }
       if (a.type === 'cascadeStep') {
-        const { grid, falls, cleared, damage, groups, spawned, step } = a;
-        const hp = Math.max(0, s.hp - damage);
+        const { grid, falls, cleared, groups, spawned, step, ice, iceBroken, shattered, remainingIce } = a;
+        const nextIce = ice || s.ice;
+        const hp = typeof remainingIce === 'number' ? remainingIce : countFrozenTiles(nextIce);
         const hasMega = groups.some((g) => g.kind === 'colorbomb-blast' || g.kind === 'mega-bomb' || g.kind === 'color-striped' || g.kind === 'cross-blast');
         const hasStripedSpawn = groups.some((g) => g.kind === 'striped');
         const hasBombSpawn = groups.some((g) => g.kind === 'colorbomb');
@@ -127,32 +142,40 @@ export function mount(ctx) {
         if (hasMega || hasBeam) ctx.audio.sfx('boom');
         ctx.audio.playCandyCombo?.(step + 1);
         ctx.audio.sfx('match', Math.min(3, step));
+        if (iceBroken && iceBroken.length > 0) {
+          ctx.audio.playIceCrack?.(Boolean(shattered));
+        }
 
-        if (damage > 0 && spirit) {
+        if (iceBroken && iceBroken.length > 0) {
           if (hp <= 0) {
-            spirit.say('Nej! Isskölden sprack!', { mood: 'shock', voice: false, audio: ctx.audio, duration: 1500 });
-            spirit.dartAway(ctx.audio);
+            spirit?.say('Nej! Isfängelset sprängdes!', { mood: 'shock', voice: false, audio: ctx.audio, duration: 1500 });
+            spirit?.dartAway(ctx.audio);
+            boardSpirit?.dartAway(ctx.audio);
           } else {
             const nextMood = hp <= 2 ? 'dizzy' : 'idle';
-            spirit.react('shock', { restoreMood: nextMood });
-            const line = hasMega ? 'Inte färgbomben!' : hp <= 2 ? 'Aj! Isskölden spricker!' : 'Brrr! Kallt!';
-            spirit.say(line, { mood: 'shock', voice: 'hit', audio: ctx.audio, duration: 1800 });
+            spirit?.react('shock', { restoreMood: nextMood });
+            boardSpirit?.react('shock', { restoreMood: nextMood });
+            const line = shattered ? 'Aj! En isruta krossades!' : 'Brrr! Isen spricker!';
+            spirit?.say(line, { mood: 'shock', voice: 'hit', audio: ctx.audio, duration: 1600 });
           }
         }
 
-        const popText = hasMega
-          ? `🌟 FÄRGBOMB! -${damage} HP`
-          : hasBeam
-            ? `🍭 POLKAGRIS-STRÅLE! -${damage} HP`
-            : hasBombSpawn
-              ? '🎄 FÄRGBOMB SKAPAD!'
-              : hasStripedSpawn
-                ? '🍬 RANDIG POLKAGRIS!'
-                : COMBO_WORDS[Math.min(COMBO_WORDS.length - 1, step)];
+        const popText = hp <= 0
+          ? '💥 ISFÄNGELSET KROSSAT!'
+          : hasMega
+            ? `🌟 FÄRGBOMB! (${iceBroken?.length || 0} isrutor)`
+            : hasBeam
+              ? '🍭 POLKAGRIS-STRÅLE!'
+              : hasBombSpawn
+                ? '🎄 FÄRGBOMB SKAPAD!'
+                : hasStripedSpawn
+                  ? '🍬 RANDIG POLKAGRIS!'
+                  : (iceBroken?.length ? `❄️ IS SPRACK! (${hp} kvar)` : COMBO_WORDS[Math.min(COMBO_WORDS.length - 1, step)]);
 
         return {
           ...s,
           grid,
+          ice: nextIce,
           hp,
           last: cleared,
           falls: falls || new Array(CELLS).fill(0),
@@ -184,9 +207,9 @@ export function mount(ctx) {
           won,
           lost,
           status: won ? 'win' : lost ? 'lose' : 'play',
-          loseMsg: lost ? 'Slut på drag — isskölden höll!' : '',
-          msg: won ? '💥 Isskölden krossad! Swish-anden är fri!' : s.msg,
-          hint: !won && !lost && s.help ? bestMove(s.grid) : null,
+          loseMsg: lost ? 'Slut på drag — isrutorna höll!' : '',
+          msg: won ? '💥 Alla 6 isrutor krossade! Swish-anden flyr vidare!' : s.msg,
+          hint: !won && !lost && s.help ? bestMove(s.grid, s.ice) : null,
         };
       }
       if (a.type === 'watchdogUnlock') {
@@ -200,7 +223,7 @@ export function mount(ctx) {
           falls: new Array(CELLS).fill(0),
           spawned: [],
           status: won ? 'win' : lost ? 'lose' : 'play',
-          loseMsg: lost ? 'Slut på drag — isskölden höll!' : '',
+          loseMsg: lost ? 'Slut på drag — isrutorna höll!' : '',
         };
       }
       if (a.type === 'select') {
@@ -225,13 +248,14 @@ export function mount(ctx) {
             <div class="cc-spark-target"></div>
           </div>
           <div class="cc-hud">
-            <div class="cc-hp-lbl">IS-SKÖLD: <b class="cc-hp-val">6/6</b></div>
+            <div class="cc-hp-lbl">FRYSTA ISRUTOR: <b class="cc-hp-val">6/6</b></div>
             <div class="cc-hp-bar"><i></i></div>
-            <div class="cc-mv-lbl">DRAG KVAR: <b class="cc-mv-val">10</b></div>
+            <div class="cc-mv-lbl">DRAG KVAR: <b class="cc-mv-val">14</b></div>
           </div>
         </div>
         <div class="cc-info"></div>
         <div class="cc-gridwrap">
+          <div class="cc-ice-prison" aria-hidden="true"></div>
           <div class="cc-grid"></div>
           <div class="cc-pop" aria-live="polite"></div>
           <div class="cc-fx"></div>
@@ -239,9 +263,12 @@ export function mount(ctx) {
 
       const spiritMount = view.body.querySelector('.cc-spirit-mount');
       spirit = createSpiritActor(spiritMount, { mood: 'idle', audio: ctx.audio, size: 58, className: 'spirit-ice-actor' });
+      const prisonMount = view.body.querySelector('.cc-ice-prison');
+      boardSpirit = createSpiritActor(prisonMount, { mood: 'idle', audio: ctx.audio, size: 88, className: 'spirit-board-trapped' });
       later(() => {
         spirit?.react('shiver');
-        spirit?.say('Brrr! Kallt!', { mood: 'idle', voice: 'shiver', audio: ctx.audio, duration: 1800 });
+        boardSpirit?.react('shiver');
+        spirit?.say('Brrr! Krossa isen!', { mood: 'idle', voice: 'shiver', audio: ctx.audio, duration: 1800 });
       }, 250);
 
       const grid = view.body.querySelector('.cc-grid');
@@ -263,6 +290,30 @@ export function mount(ctx) {
           watchdog = null;
           if (getState().busy) dispatch({ type: 'watchdogUnlock' });
         }, 900);
+      };
+
+      const spawnIceShards = (cellIdx, heavy = false) => {
+        const cell = view.cells?.[cellIdx];
+        const wrap = view.body.querySelector('.cc-gridwrap');
+        if (!cell || !wrap) return;
+        const wr = wrap.getBoundingClientRect();
+        const cr = cell.getBoundingClientRect();
+        const cx = cr.left + cr.width / 2 - wr.left;
+        const cy = cr.top + cr.height / 2 - wr.top;
+        const count = heavy ? 9 : 5;
+        for (let k = 0; k < count; k++) {
+          const p = el('div', 'cc-shard');
+          const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
+          const dist = (heavy ? 32 : 20) + Math.random() * 26;
+          p.style.left = `${cx}px`;
+          p.style.top = `${cy}px`;
+          fxLayer.appendChild(p);
+          requestAnimationFrame(() => {
+            p.style.transform = `translate(${(Math.cos(ang) * dist).toFixed(1)}px, ${(Math.sin(ang) * dist - 8).toFixed(1)}px) rotate(${(Math.random() * 220 - 110).toFixed(0)}deg) scale(0.3)`;
+            p.style.opacity = '0';
+          });
+          later(() => p.remove(), 420);
+        }
       };
 
       const spawnSugarParticles = (cellIdx, color) => {
@@ -296,36 +347,10 @@ export function mount(ctx) {
         const wr = wrap.getBoundingClientRect();
         const cr = cell.getBoundingClientRect();
         const beam = el('div', 'cc-beam ' + (special === 'striped-h' ? 'h' : 'v'));
-        if (special === 'striped-h') {
-          beam.style.top = `${cr.top + cr.height / 2 - wr.top}px`;
-        } else {
-          beam.style.left = `${cr.left + cr.width / 2 - wr.left}px`;
-        }
+        if (special === 'striped-h') beam.style.top = `${cr.top + cr.height / 2 - wr.top}px`;
+        else beam.style.left = `${cr.left + cr.width / 2 - wr.left}px`;
         fxLayer.appendChild(beam);
         later(() => beam.remove(), 380);
-      };
-
-      const spawnSpark = (fromIdx) => {
-        const cell = view.cells?.[fromIdx];
-        const target = view.body.querySelector('.cc-spark-target');
-        const wrap = view.body.querySelector('.cc-gridwrap');
-        if (!cell || !target || !wrap) return;
-        const wr = wrap.getBoundingClientRect();
-        const cr = cell.getBoundingClientRect();
-        const tr = target.getBoundingClientRect();
-        const spark = el('div', 'cc-spark');
-        const sx = cr.left + cr.width / 2 - wr.left;
-        const sy = cr.top + cr.height / 2 - wr.top;
-        const ex = tr.left + tr.width / 2 - wr.left;
-        const ey = tr.top + tr.height / 2 - wr.top;
-        spark.style.left = sx + 'px';
-        spark.style.top = sy + 'px';
-        fxLayer.appendChild(spark);
-        requestAnimationFrame(() => {
-          spark.style.transform = `translate(${(ex - sx).toFixed(1)}px, ${(ey - sy).toFixed(1)}px) scale(1.4)`;
-          spark.style.opacity = '0';
-        });
-        later(() => spark.remove(), 340);
       };
 
       const animateFalls = (falls) => {
@@ -386,7 +411,7 @@ export function mount(ctx) {
         resetWatchdog();
         const cur = getState();
         if (cur.status !== 'play') { clearTimers(); return; }
-        const res = stepCascade(cur.grid, Math.random, preferredOrigins);
+        const res = stepCascade(cur.grid, Math.random, preferredOrigins, cur.ice);
         if (!res.matched) {
           if (cur.hp > 0 && cur.moves > 0) {
             const check = ensurePlayable(cur.grid);
@@ -400,11 +425,11 @@ export function mount(ctx) {
           return;
         }
         res.cleared.slice(0, 8).forEach((idx) => spawnSugarParticles(idx, TINT[cellType(cur.grid[idx])] || '#ffd27a'));
+        res.iceBroken?.forEach((hit) => spawnIceShards(hit.idx, hit.after === 0));
         res.beams?.forEach((bm) => spawnBeam(bm.idx, bm.special));
         dispatch({ type: 'cascadeStep', ...res, step });
         animateFalls(res.falls);
         showPop(getState().popText);
-        if (res.groups[0]) spawnSpark(res.groups[0].origin);
         later(() => runCascade(step + 1), 260);
       };
 
@@ -417,16 +442,16 @@ export function mount(ctx) {
           return;
         }
         if (isSpecialSwap(s.grid, i0, i1)) {
-          const res = executeSpecialSwap(s.grid, i0, i1);
+          const res = executeSpecialSwap(s.grid, i0, i1, Math.random, s.ice);
           dispatch({ type: 'specialMove', a: i0, b: i1 });
           resetWatchdog();
           res.cleared.slice(0, 12).forEach((idx) => spawnSugarParticles(idx, TINT[cellType(s.grid[idx])] || '#ffd27a'));
+          res.iceBroken?.forEach((hit) => spawnIceShards(hit.idx, hit.after === 0));
           res.beams?.forEach((bm) => spawnBeam(bm.idx, bm.special));
           later(() => {
             dispatch({ type: 'cascadeStep', ...res, step: 1 });
             animateFalls(res.falls);
             showPop(getState().popText);
-            spawnSpark(i1);
             later(() => runCascade(1), 280);
           }, 120);
           return;
@@ -437,7 +462,6 @@ export function mount(ctx) {
         later(() => runCascade(0, [i1, i0]), 150);
       };
 
-      // Realtids-dragning: både greppad bit OCH grannbit glider mjukt emot varandra
       const drag = { active: false, i: -1, neighbor: -1, sx: 0, sy: 0, swiped: false, skipClick: false };
       const clearDragVisual = () => {
         if (drag.i >= 0 && view.cells?.[drag.i]) {
@@ -522,7 +546,9 @@ export function mount(ctx) {
         clearTimers();
         ctx.audio.setPuzzleDucking?.(false);
         spirit?.destroy();
+        boardSpirit?.destroy();
         spirit = null;
+        boardSpirit = null;
       };
     },
     render(s, view) {
@@ -530,11 +556,15 @@ export function mount(ctx) {
         const cell = s.grid[i];
         const sp = cellSpecial(cell);
         const v = cellType(cell);
+        const iceLv = s.ice ? (s.ice[i] || 0) : 0;
         const g = sp === 'colorbomb' ? '🔮' : (EMOJI[v] ?? '');
         if (b.textContent !== g) b.textContent = g;
+        b.dataset.ice = String(iceLv);
         b.classList.toggle('cc-striped-h', sp === 'striped-h');
         b.classList.toggle('cc-striped-v', sp === 'striped-v');
         b.classList.toggle('cc-colorbomb', sp === 'colorbomb');
+        b.classList.toggle('cc-ice-2', iceLv === 2);
+        b.classList.toggle('cc-ice-1', iceLv === 1);
 
         const hint = s.hint && (s.hint[0] === i || s.hint[1] === i);
         const col = sp === 'colorbomb' ? '#ff9aff' : (TINT[v] || '#fff');
@@ -558,6 +588,8 @@ export function mount(ctx) {
       const cracks = MAX_HP - s.hp;
       const box = view.body.querySelector('.cc-spirit-box');
       if (box) box.dataset.cracks = String(cracks);
+      const prison = view.body.querySelector('.cc-ice-prison');
+      if (prison) prison.style.opacity = s.hp > 0 ? String(0.35 + (s.hp / MAX_HP) * 0.45) : '0';
       const hpBar = view.body.querySelector('.cc-hp-bar i');
       if (hpBar) hpBar.style.width = `${Math.max(0, Math.min(100, (s.hp / MAX_HP) * 100))}%`;
       const hpVal = view.body.querySelector('.cc-hp-val');

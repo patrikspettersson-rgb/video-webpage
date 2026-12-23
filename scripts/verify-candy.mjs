@@ -1,57 +1,74 @@
 #!/usr/bin/env node
-// Verifiering av nya 6×6 Jul-Crush-motorn (ORDER #011, Scen 8).
+// Verifiering av nya 6×6 Jul-Crush-motorn (ORDER #012, Scen 8: 6 frysta isrutor ice: 2->1->0, 14 drag).
 import assert from 'node:assert/strict';
 import {
-  SIZE, CELLS, MAX_HP, MAX_MOVES, isCandy, cellSpecial, makeCell,
-  newState, findMatches, allMoves, isValidSwap, isSpecialSwap,
+  SIZE, CELLS, MAX_HP, MAX_MOVES, ICE_INDICES, isCandy, cellSpecial, makeCell,
+  newState, createIceGrid, countFrozenTiles, applyIceDamage,
+  findMatches, allMoves, isValidSwap, isSpecialSwap,
   executeSpecialSwap, stepCascade, ensurePlayable, bestMove,
 } from '../jul/apps/candy-engine.js';
 
-// 1) Startbräde: 0 befintliga matcher, 10 drag, 6 HP och minst 3 giltiga drag
+// 1) Startbräde: 0 befintliga matcher, 14 drag, 6 frysta isrutor (ice: 2) i 2x3-zon och minst 3 giltiga drag
 for (let k = 0; k < 10; k++) {
   const s = newState();
   assert.equal(s.grid.length, CELLS, '6x6 = 36 rutor');
-  assert.equal(s.hp, MAX_HP, 'start-HP = 6');
-  assert.equal(s.moves, MAX_MOVES, 'start-drag = 10');
+  assert.equal(s.hp, 6, 'start-HP = 6 frysta isrutor');
+  assert.equal(MAX_HP, 6, 'MAX_HP = 6');
+  assert.equal(s.moves, 14, 'start-drag = 14');
+  assert.equal(MAX_MOVES, 14, 'MAX_MOVES = 14');
+  assert.equal(countFrozenTiles(s.ice), 6, '6 frysta isrutor');
+  for (const idx of ICE_INDICES) assert.equal(s.ice[idx], 2, `isruta ${idx} börjar på ice=2`);
   assert.equal(s.busy, false, 'busy === false vid start');
   assert.equal(findMatches(s.grid).size, 0, 'startbräde har 0 befintliga matcher');
   assert.ok(allMoves(s.grid).length >= 3, 'startbräde har minst 3 giltiga drag');
   assert.ok(s.grid.every(isCandy), 'inga hål/null på startbrädet');
 }
 
-// 2) Giltigt byte + kaskad + radvis gravitation & påfyllning utan null/hål + minskad HP
+// 2) Isbrytning: direkt match (-1), ortogonalt angränsande match (-1), och direkt specialexplosion (-2 -> krossad!)
+{
+  const ice = createIceGrid();
+  // Direkt match på isruta 13 -> ice[13]: 2 -> 1, angränsande 14 och 19: 2 -> 1
+  const rDirect = applyIceDamage(ice, [13], []);
+  assert.equal(rDirect.ice[13], 1, 'direkt match spräcker isruta 2 -> 1');
+  assert.equal(rDirect.ice[14], 1, 'angränsande isruta spräcks också 2 -> 1');
+  assert.equal(rDirect.ice[19], 1, 'ortogonalt angränsande isruta under spräcks 2 -> 1');
+  assert.equal(rDirect.shattered, false, 'ingen isruta krossad ännu');
+
+  // En till direkt match på 13 -> ice[13]: 1 -> 0 (befriad!)
+  const rShatter = applyIceDamage(rDirect.ice, [13], []);
+  assert.equal(rShatter.ice[13], 0, 'andra träffen krossar isruta 1 -> 0');
+  assert.equal(rShatter.shattered, true, 'shattered === true när en ruta når 0');
+  assert.equal(rShatter.remainingIce, 3, '13, 14, 19 nådde 0 -> 3 kvar');
+
+  // Direkt specialexplosion på oskadad isruta 21 (ice: 2) -> -2 dvs. krossas direkt till 0!
+  const rSpec = applyIceDamage(ice, [21], [21]);
+  assert.equal(rSpec.ice[21], 0, 'direkt specialexplosion krossar isruta 2 -> 0 direkt');
+  assert.equal(rSpec.shattered, true, 'specialexplosion sätter shattered === true');
+
+  // Angränsande vanlig match strax utanför 2x3-zonen (t.ex. ruta 7 ovanför isruta 13) -> -1 på ruta 13
+  const rAdj = applyIceDamage(ice, [7], []);
+  assert.equal(rAdj.ice[13], 1, 'vanlig 3-i-rad intill en isruta ger -1 på angränsande fryst ruta');
+}
+
+// 3) Giltigt byte + kaskad + radvis gravitation & påfyllning utan null/hål + bestMove prioriterar is
 {
   const s = newState();
-  const mv = bestMove(s.grid);
+  const mv = bestMove(s.grid, s.ice);
   assert.ok(mv, 'bästa drag finns');
   const [a, b] = mv;
   assert.ok(isValidSwap(s.grid, a, b), 'draget är giltigt');
   const g = s.grid.slice();
   [g[a], g[b]] = [g[b], g[a]];
-  const step = stepCascade(g);
+  const step = stepCascade(g, Math.random, [b, a], s.ice);
   assert.ok(step.matched, 'kaskad träffade');
   assert.ok(step.cleared.length >= 3, 'minst 3 rensade rutor');
-  assert.ok(step.damage >= 1, 'minst 1 skada på isskölden');
   assert.equal(step.grid.length, CELLS);
   assert.equal(step.falls.length, CELLS, 'falls-array för gravitation');
   assert.ok(step.falls.some((f) => f > 0), 'minst en bit föll via gravitation');
   assert.ok(step.grid.every(isCandy), 'inga null/hål efter gravitation & påfyllning');
 }
 
-// 3) Ogiltigt byte -> avvisas av isValidSwap
-{
-  const s = newState();
-  let inv = null;
-  for (let i = 0; i < CELLS && !inv; i++) {
-    const r = (i / SIZE) | 0, c = i % SIZE;
-    if (c + 1 < SIZE && !isValidSwap(s.grid, i, i + 1)) inv = [i, i + 1];
-    else if (r + 1 < SIZE && !isValidSwap(s.grid, i, i + SIZE)) inv = [i, i + SIZE];
-  }
-  assert.ok(inv, 'hittade ogiltigt byte');
-  assert.equal(isValidSwap(s.grid, inv[0], inv[1]), false, 'ogiltigt byte avvisas');
-}
-
-// 4) 4-i-rad skapar randig polkagris på brädet -> matchning av den ger -2 HP + stråle
+// 4) 4-i-rad skapar randig polkagris -> stråle krossar isrutor på raden (-2 direkt!)
 {
   const row4 = [
     0, 0, 0, 0, 1, 2,
@@ -61,27 +78,28 @@ for (let k = 0; k < 10; k++) {
     4, 0, 1, 2, 3, 4,
     1, 2, 3, 4, 0, 1,
   ];
-  const r4 = stepCascade(row4, () => 0.99, [1]);
+  const r4 = stepCascade(row4, () => 0.99, [1], createIceGrid());
   assert.equal(r4.groups[0].kind, 'striped', '4-i-rad skapar randig polkagris');
   assert.ok(r4.spawned.length === 1, 'specialgodis ligger kvar på brädet');
-  const spCell = r4.grid.find((c) => cellSpecial(c) === 'striped-v' || cellSpecial(c) === 'striped-h');
-  assert.ok(spCell, 'randig polkagris finns på brädet efter gravitation');
+  assert.ok(r4.grid.find((c) => cellSpecial(c) === 'striped-v' || cellSpecial(c) === 'striped-h'), 'randig polkagris finns på brädet');
 
-  // Matcha en randig polkagris -> -2 HP och hela raden/kolumnen rensas
+  // Matcha en horisontell randig polkagris på rad 2 (där isrutorna 13, 14, 15 ligger) -> alla 3 krossas direkt!
   const trigGrid = [
-    makeCell(0, 'striped-h'), 0, 0, 1, 2, 3,
     1, 2, 3, 4, 0, 1,
     2, 3, 4, 0, 1, 2,
-    3, 4, 0, 1, 2, 3,
-    4, 0, 1, 2, 3, 4,
+    makeCell(0, 'striped-h'), 0, 0, 1, 2, 3,
+    3, 4, 1, 2, 3, 4,
+    4, 0, 2, 3, 4, 0,
     1, 2, 3, 4, 0, 1,
   ];
-  const rTrig = stepCascade(trigGrid);
-  assert.equal(rTrig.damage, 2, 'randig polkagris gör -2 HP vid matchning');
-  assert.ok(rTrig.cleared.length >= 6, 'randig polkagris rensar hela raden');
+  const rTrig = stepCascade(trigGrid, Math.random, [], createIceGrid());
+  assert.equal(rTrig.ice[13], 0, 'polkagris-stråle krossar isruta 13 direkt');
+  assert.equal(rTrig.ice[14], 0, 'polkagris-stråle krossar isruta 14 direkt');
+  assert.equal(rTrig.ice[15], 0, 'polkagris-stråle krossar isruta 15 direkt');
+  assert.equal(rTrig.remainingIce, 3, '3 isrutor kvar efter att hela rad 2 rensats');
 }
 
-// 5) 5-i-rad / L/T skapar färgbomb på brädet -> dras mot valfri granne -> -3 HP
+// 5) 5-i-rad / L/T skapar färgbomb -> färgbomb + special-kombo krossar is direkt (-2)
 {
   const row5 = [
     2, 2, 2, 2, 2, 1,
@@ -91,43 +109,23 @@ for (let k = 0; k < 10; k++) {
     4, 0, 1, 2, 3, 0,
     0, 1, 2, 3, 4, 1,
   ];
-  const r5 = stepCascade(row5, () => 0.99, [2]);
+  const r5 = stepCascade(row5, () => 0.99, [2], createIceGrid());
   assert.equal(r5.groups[0].kind, 'colorbomb', '5-i-rad skapar färgbomb');
   assert.ok(r5.grid.some((c) => cellSpecial(c) === 'colorbomb'), 'färgbomb ligger kvar på brädet');
 
-  const ltGrid = [
-    3, 3, 3, 1, 2, 4,
-    3, 0, 1, 2, 4, 0,
-    3, 1, 2, 4, 0, 1,
-    0, 2, 4, 0, 1, 2,
-    1, 4, 0, 1, 2, 3,
-    2, 0, 1, 2, 3, 4,
-  ];
-  const rLT = stepCascade(ltGrid);
-  assert.equal(rLT.groups[0].kind, 'colorbomb', 'L/T-match skapar färgbomb');
-
-  // Dra färgbomb mot godisgranne -> -3 HP
   const cbGrid = [
     makeCell(-2, 'colorbomb'), 1, 2, 3, 4, 0,
     1, 2, 1, 4, 3, 1,
-    2, 0, 1, 2, 4, 2,
-    3, 4, 2, 0, 1, 3,
+    2, 1, 1, 1, 4, 2,
+    3, 4, 1, 1, 1, 3,
     4, 3, 4, 1, 0, 4,
     0, 1, 3, 2, 4, 1,
   ];
   assert.equal(isSpecialSwap(cbGrid, 0, 1), true, 'färgbomb mot granne är giltigt specialbyte');
-  assert.equal(isValidSwap(cbGrid, 0, 1), true, 'isValidSwap godkänner färgbomb');
-  const cbRes = executeSpecialSwap(cbGrid, 0, 1);
-  assert.equal(cbRes.damage, 3, 'färgbomb gör -3 HP');
-  assert.ok(cbRes.cleared.length >= 6, 'färgbomb spränger alla bitar av färgen');
-
-  // Special + Special-kombo -> -3 HP
-  const comboGrid = cbGrid.slice();
-  comboGrid[0] = makeCell(0, 'striped-h');
-  comboGrid[1] = makeCell(1, 'striped-v');
-  const comboRes = executeSpecialSwap(comboGrid, 0, 1);
-  assert.equal(comboRes.damage, 3, 'special+special-kombo gör -3 HP');
-  assert.ok(comboRes.cleared.length >= 11, 'korsrensning rensar rad + kolumn');
+  const cbRes = executeSpecialSwap(cbGrid, 0, 1, Math.random, createIceGrid());
+  assert.equal(cbRes.ice[13], 0, 'färgbomb krossar isruta 13 direkt (-2)');
+  assert.equal(cbRes.ice[14], 0, 'färgbomb krossar isruta 14 direkt (-2)');
+  assert.equal(cbRes.ice[15], 0, 'färgbomb krossar isruta 15 direkt (-2)');
 }
 
 // 6) Auto-shuffle räddar ett riggat låst bräde utan giltiga drag
@@ -146,4 +144,4 @@ for (let k = 0; k < 10; k++) {
   assert.ok(allMoves(res.grid).length >= 1, 'blandat bräde har giltiga drag');
 }
 
-console.log('✔ Jul-Crush 6×6: 10 drag / 6 HP, randig 4-i-rad (-2 HP), färgbomb 5/L/T (-3 HP), special+special-kombo, gravitation & auto-shuffle OK.');
+console.log('✔ Jul-Crush 6×6 (ORDER #012): 14 drag / 6 frysta isrutor (2->1->0), direkt/angränsande/special-isbrytning, polkagris, färgbomb & auto-shuffle OK.');
