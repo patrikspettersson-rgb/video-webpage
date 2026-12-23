@@ -16,36 +16,36 @@ export const IG_ROUNDS = [
     id: 0,
     hitsNeeded: 1,
     anchor: { x: 0.26, y: 0.44 },
-    spiritChat: ['@swish_anden', 'Haha, ingen kollar väl bakom granen 🎄'],
-    clueChat: ['@tomten', 'Tips! Lys på granen i chatten!'],
+    spiritChat: ['@swish_anden', 'Här luktar det barr och allt som prasslar ligger runt mina fötter 🎁'],
+    clueChat: ['@tomten', 'Ledtråd: Leta där stjärnan lyser allra högst upp!'],
     options: [
-      { id: 'tree', label: '🔦 Lys på granen', reply: 'Lys på granen! 🔦', correct: true },
-      { id: 'fire', label: '❄️ Kasta snöboll i spisen', reply: 'Kastar snöboll i spisen! ❄️', correct: false },
-      { id: 'like', label: '😎 Gilla fejk-klonen', reply: 'Gillar klonen! 😎', correct: false },
+      { id: 'tree', label: '🔦 Lys på granen', reply: 'Lyser på granen! 🔦', correct: true },
+      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: false },
+      { id: 'window', label: '🪟 Kika mot fönstret', reply: 'Kikar mot fönstret! 🪟', correct: false },
     ],
   },
   {
     id: 1,
     hitsNeeded: 1,
-    anchor: { x: 0.74, y: 0.36 },
-    spiritChat: ['@swish_anden', 'Här vid fönstret är det alldeles mörkt 🪟'],
-    clueChat: ['@julmor', 'Ledtråd! Tänd ljusen vid fönstret i chatten!'],
+    anchor: { x: 0.52, y: 0.48 },
+    spiritChat: ['@swish_anden', 'Puh, det sprakar hett under tomteluvan — snart smälter ju glittret!'],
+    clueChat: ['@julmor', 'Ledtråd: Precis där tomten torkar sina blöta stövlar!'],
     options: [
-      { id: 'sofa', label: '🛋️ Skaka fåtöljen', reply: 'Skakar fåtöljen! 🛋️', correct: false },
-      { id: 'window', label: '🕯️ Tänd vid fönstret', reply: 'Tänder ljusen vid fönstret! 🕯️', correct: true },
-      { id: 'gift', label: '🎁 Öppna fel paket', reply: 'Öppnar paketet! 🎁', correct: false },
+      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: true },
+      { id: 'sofa', label: '🛋️ Lyft fåtöljkudden', reply: 'Lyfter fåtöljkudden! 🛋️', correct: false },
+      { id: 'tree', label: '🔦 Lys på granen', reply: 'Lyser på granen! 🔦', correct: false },
     ],
   },
   {
     id: 2,
     hitsNeeded: 2,
-    anchor: { x: 0.52, y: 0.48 },
-    spiritChat: ['@swish_anden', 'Sista gömstället — ingen vågar blåsa i spisen 🔥'],
-    clueChat: ['@tomten', 'Final-tips! Blås ut glöden i spisen — sen 2 skott!'],
+    anchor: { x: 0.74, y: 0.36 },
+    spiritChat: ['@swish_anden', 'Frosten ritar silverblommor bredvid mig och månen kikar rakt in!'],
+    clueChat: ['@tomten', 'Ledtråd: Sikta där snöflingorna knackar utifrån!'],
     options: [
-      { id: 'clone', label: '😎 Heja på dubbelgångaren', reply: 'Heja dubbelgångaren! 😎', correct: false },
-      { id: 'bell', label: '🔔 Ring i dörren', reply: 'Ringer på dörren! 🔔', correct: false },
-      { id: 'hearth', label: '🔥 Blås ut glöden i spisen', reply: 'Blåser ut glöden i spisen! 🔥', correct: true },
+      { id: 'window', label: '🪟 Kika mot fönstret', reply: 'Kikar mot fönstret! 🪟', correct: true },
+      { id: 'fire', label: '🔥 Kolla öppna spisen', reply: 'Kollar öppna spisen! 🔥', correct: false },
+      { id: 'sofa', label: '🛋️ Lyft fåtöljkudden', reply: 'Lyfter fåtöljkudden! 🛋️', correct: false },
     ],
   },
 ];
@@ -211,7 +211,7 @@ export function mount(ctx) {
             const opt = rd?.options.find((o) => o.id === a.optionId);
             if (!opt) return s;
             s.chat.push(['@du', opt.reply]);
-            if (s.chat.length > 4) s.chat.shift();
+            while (s.chat.length > 3) s.chat.shift();
             ctx.audio.sfx('chat');
             if (opt.correct) {
               // Rätt svar: hjärtregn + chockad ande hoppar fram helt avslöjad!
@@ -230,7 +230,7 @@ export function mount(ctx) {
               s.pen += 12;
               ctx.audio.sfx('hurt');
               s.chat.push(WRONG_CHAT[(Math.random() * WRONG_CHAT.length) | 0]);
-              if (s.chat.length > 4) s.chat.shift();
+              while (s.chat.length > 3) s.chat.shift();
               s.fx.push({ x: 0.5, y: 0.42, t: 0, txt: 'Fel gömställe! Läs tipset!' });
             }
           }
@@ -249,7 +249,7 @@ export function mount(ctx) {
               ctx.audio.playSpiritVoice?.(s.hits >= s.totalHits ? 'dizzy' : 'hit');
               s.fx.push({ x: s.real.x, y: s.real.y, t: 0, txt: `✨ ${s.hits}/${s.totalHits}` });
               s.chat.push(HIT_CHAT[(Math.random() * HIT_CHAT.length) | 0]);
-              if (s.chat.length > 4) s.chat.shift();
+              while (s.chat.length > 3) s.chat.shift();
               ctx.audio.sfx('chat');
 
               const rd = IG_ROUNDS[s.round];
@@ -266,7 +266,7 @@ export function mount(ctx) {
                 Object.assign(s, buildRoundEntities(s.round));
                 const nextRd = IG_ROUNDS[s.round];
                 s.chat.push(nextRd.spiritChat, nextRd.clueChat);
-                while (s.chat.length > 4) s.chat.shift();
+                while (s.chat.length > 3) s.chat.shift();
               } else {
                 // Fler skott kvar i finalrundan — hoppa lite åt sidan
                 s.real.ax = s.real.x < 0.5 ? 0.72 : 0.28;
@@ -296,9 +296,11 @@ export function mount(ctx) {
         hudRightEl = el('div', 'ig-hud-right', `⏱ 30.0 s   🎯 0/${TOTAL_HITS}`);
         const send = el('div', 'ig-send', '<div class="lbl" style="color:#fff">AVSLÖJA & KAPA LIVE-SÄNDNINGEN</div><div class="bar"><i></i></div>');
         bannerEl = el('div', 'ig-phase-banner', 'Runda 1/3 — Läs ledtråden & svara i chatten!');
+        const dockEl = el('div', 'ig-dock');
         repliesEl = el('div', 'ig-replies');
         chatEl = el('div', 'ig-chat ig-chat-interactive');
-        stageEl.append(actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, bannerEl, repliesEl, chatEl);
+        dockEl.append(repliesEl, chatEl);
+        stageEl.append(actorsEl, heartsEl, fxEl, dartLayer, hud, hudRightEl, send, bannerEl, dockEl);
         view.body.appendChild(stageEl);
 
         viewersEl = hud.querySelector('.vw');

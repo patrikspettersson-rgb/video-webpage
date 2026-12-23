@@ -90,7 +90,7 @@ function sceneDoor() {
  * Etappordning: Lykta 1 (vänster 34%, 54%), Lykta 2 (höger 76%, 56%), Lykta 3 (vänster 34%, 54%).
  */
 const APPROACH_S = 3.0, ORBIT_S = 9.4, PASS_S = 2.1;
-const EMERGE_S = 0.9, SWISH_LEAD_S = 1.15, STAGGER_S = 0.14, ORBIT_TURNS = 1.15;
+const EMERGE_S = 0.9, SWISH_LEAD_S = 1.35, STAGGER_S = 0.14, ORBIT_TURNS = 1.15;
 const VANISH_X = 50, VANISH_Y = 66;
 const LAMP_SPECS = [
   { asset: 'narnia-forest-lamp-left.webp', x: 34, y: 54, side: -1 },
@@ -118,14 +118,13 @@ function sceneForest() {
     <div class="f-mem-layer"></div>
     <div class="f-theme" style="opacity:0"></div>
     <canvas class="fill" style="pointer-events:none;z-index:24"></canvas>
-    <div class="mem-txt" style="opacity:0"></div>
     <div class="f-ctl"><button class="pp" aria-label="Pausa">⏸</button><button class="nx" aria-label="Hoppa till nästa">⏭</button></div>
     <div class="f-intro"><p class="sub narnia-sub">${cfg.forestIntro}</p></div>`;
   stage.appendChild(root);
   const $ = (q) => root.querySelector(q);
   const bgForest = $('.f-bg-forest'), bgLamp = $('.f-bg-lamp'), flameEl = $('.f-flame');
   const firL = $('.f-fir.l'), firR = $('.f-fir.r');
-  const memLayer = $('.f-mem-layer'), themeEl = $('.f-theme'), txt = $('.mem-txt');
+  const memLayer = $('.f-mem-layer'), themeEl = $('.f-theme');
   const cvEl = $('canvas'), g = cvEl.getContext('2d');
   const fit = () => { cvEl.width = innerWidth; cvEl.height = innerHeight; };
   fit();
@@ -169,7 +168,6 @@ function sceneForest() {
       bornDone = false;
       memItems = [];
       memLayer.innerHTML = '';
-      txt.style.opacity = '0';
       if (lamp.themeWord) {
         themeEl.innerHTML = `<div class="f-theme-div" aria-hidden="true"><span>✦</span></div><div class="f-theme-word narnia-title">${lamp.themeWord}</div><div class="f-theme-div" aria-hidden="true"><span>✦</span></div>`;
       } else {
@@ -186,14 +184,13 @@ function sceneForest() {
         const wrap = el('div', 'mem-orbit-wrap', `<div class="mem-glow"></div>${ph ? `<img class="mem-img" src="${base}${ph.src}" alt="" draggable="false">` : ''}`);
         wrap.style.opacity = '0';
         memLayer.appendChild(wrap);
-        // Sida som fotot swishar förbi kameran på (växlar vänster/höger för generös framåtkänsla)
+        // Sida som fotot swishar förbi kameran på (växlar vänster/höger för äkta 3D-förbifärd)
         const exitDir = j % 2 === 0 ? -1 : 1;
         return { wrap, j, puffed: false, swishPuffed: false, exitDir, lastX: 0, lastY: 0, lastSc: 1 };
       });
       if (lamp.themeWord) {
         themeEl.innerHTML = `<div class="f-theme-div" aria-hidden="true"><span>✦</span></div><div class="f-theme-word narnia-title">${lamp.themeWord}</div><div class="f-theme-div" aria-hidden="true"><span>✦</span></div>`;
       }
-      txt.innerHTML = `<h2 class="narnia-title">${lamp.title}</h2><p class="narnia-sub">${lamp.text}</p>`;
     }
     // Obs: vid 'pass' behåller vi memItems i memLayer så de fortsätter swisha framåt förbi kameran!
   }
@@ -222,6 +219,8 @@ function sceneForest() {
     themeEl.style.opacity = op.toFixed(3);
   }
 
+  const SWISH_TOTAL_S = SWISH_LEAD_S + PASS_S * 0.72;
+
   function poseOrbit(seg, now) {
     const f = flamePos(seg.i);
     const n = Math.max(1, memItems.length);
@@ -243,19 +242,25 @@ function sceneForest() {
       const depthScale = 0.70 + 0.36 * ((depth + 1) * 0.5);
       const baseSc = 0.08 + (depthScale - 0.08) * em;
 
-      // Mjuk framåt-swish i slutet av orbit (kaskad per foto, glider utåt mot kamerans kanter)
-      const itemSwishStart = swishStart + item.j * 0.16;
-      const sw = t > itemSwishStart ? ease((t - itemSwishStart) / (SWISH_LEAD_S + PASS_S * 0.55)) : 0;
+      // Lugn, organisk kaskad i slutet av orbit: kommer emot kameran i äkta perspektiv & sveper förbi axeln
+      const itemSwishStart = swishStart + item.j * 0.18;
+      const sw = t > itemSwishStart ? ease((t - itemSwishStart) / SWISH_TOTAL_S) : 0;
       if (sw > 0.08 && !item.swishPuffed) {
         item.swishPuffed = true;
         puff(seg.i, 14, { x: baseX, y: baseY });
       }
-      const x = baseX + item.exitDir * (innerWidth * 0.58) * sw * sw;
-      const y = baseY + (depth * 24 - 18) * sw;
-      const sc = baseSc + (1.75 - baseSc) * sw;
+      const swPersp = Math.pow(sw, 1.15);
+      const x = baseX + item.exitDir * (innerWidth * 0.92) * sw * sw;
+      const y = baseY + (depth * 24 - 22) * sw;
+      const sc = baseSc + (2.25 - baseSc) * swPersp;
+      const rotY = item.exitDir * -24 * sw;
       const zIdx = sw > 0.05 ? 22 : (depth >= 0 ? Math.round(14 + depth * 6) : Math.round(4 + (depth + 1) * 3));
-      const op = em * (depth >= 0 ? 1 : 0.78 + 0.22 * (depth + 1)) * (1 - clamp01((sw - 0.58) / 0.42));
+      const op = em * (depth >= 0 ? 1 : 0.78 + 0.22 * (depth + 1)) * (1 - clamp01((sw - 0.70) / 0.30));
       const br = depth >= 0 ? 1 : 0.74 + 0.26 * (depth + 1);
+
+      if (sw > 0.06 && sw < 0.85 && Math.random() < 0.22) {
+        dust.burst(x, y, 1, { min: 14, max: 62, size: 3, colors: ['#ffd27a', '#fff2b8'], g: -12 });
+      }
 
       item.lastX = baseX;
       item.lastY = baseY;
@@ -265,29 +270,32 @@ function sceneForest() {
       item.wrap.style.zIndex = String(zIdx);
       item.wrap.style.opacity = op.toFixed(3);
       item.wrap.style.filter = `brightness(${br.toFixed(2)})`;
-      item.wrap.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
+      item.wrap.style.transform = `translate(-50%, -50%) perspective(720px) rotateY(${rotY.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
     }
     const fadeOut = t > swishStart ? 1 - clamp01((t - swishStart) / SWISH_LEAD_S) : 1;
-    const txtOp = clamp01((t - EMERGE_S * 0.65) / 0.55) * fadeOut;
-    txt.style.opacity = txtOp.toFixed(3);
     positionThemeWord(seg, clamp01(t / 0.65) * fadeOut, 0);
     flameEl.style.opacity = String(0.55 + 0.45 * Math.sin(now / 180));
   }
 
-  function posePassMemories(seg) {
-    const swishTotalDur = SWISH_LEAD_S + PASS_S * 0.55;
+  function posePassMemories() {
     for (const item of memItems) {
-      const elapsedSinceSwish = SWISH_LEAD_S - item.j * 0.16 + t;
-      const sw = ease(elapsedSinceSwish / swishTotalDur);
-      const x = item.lastX + item.exitDir * (innerWidth * 0.72) * sw * sw;
+      const elapsedSinceSwish = SWISH_LEAD_S - item.j * 0.18 + t;
+      const sw = ease(elapsedSinceSwish / SWISH_TOTAL_S);
+      const swPersp = Math.pow(sw, 1.15);
+      const x = item.lastX + item.exitDir * (innerWidth * 0.92) * sw * sw;
       const y = item.lastY - 22 * sw;
-      const sc = item.lastSc + (1.75 - item.lastSc) * sw;
-      const op = 1 - clamp01((sw - 0.48) / 0.52);
+      const sc = item.lastSc + (2.25 - item.lastSc) * swPersp;
+      const rotY = item.exitDir * -24 * sw;
+      const op = 1 - clamp01((sw - 0.70) / 0.30);
+      if (sw > 0.1 && sw < 0.85 && Math.random() < 0.24) {
+        dust.burst(x, y, 1, { min: 14, max: 62, size: 3, colors: ['#ffd27a', '#fff2b8'], g: -12 });
+      }
       item.wrap.style.left = x.toFixed(1) + 'px';
       item.wrap.style.top = y.toFixed(1) + 'px';
       item.wrap.style.zIndex = '22';
       item.wrap.style.opacity = op.toFixed(3);
-      item.wrap.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
+      item.wrap.style.filter = 'brightness(1)';
+      item.wrap.style.transform = `translate(-50%, -50%) perspective(720px) rotateY(${rotY.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
     }
   }
 
@@ -325,9 +333,9 @@ function sceneForest() {
       positionThemeWord(cur, themeReveal, (1 - themeReveal) * 10);
     } else if (cur.type === 'orbit') {
       const u = ease(t / ORBIT_S);
-      // Kameran börjar redan smyg-accelerera framåt under sista sekunden för sömlös övergång
+      // Kameran börjar redan mjukt accelerera framåt under slutet av orbiten för sömlös övergång
       const swishLead = t > ORBIT_S - SWISH_LEAD_S ? ease((t - (ORBIT_S - SWISH_LEAD_S)) / SWISH_LEAD_S) : 0;
-      const breathScale = 1.08 + u * 0.05 + swishLead * 0.08;
+      const breathScale = 1.08 + u * 0.05 + swishLead * 0.14;
       bgForest.style.opacity = '0';
       bgLamp.style.opacity = '1';
       bgLamp.style.transform = `scale(${breathScale.toFixed(4)})`;
@@ -335,7 +343,7 @@ function sceneForest() {
     } else if (cur.type === 'pass') {
       const u = ease(t / PASS_S);
       const sp = lampSpec(cur.i);
-      const passScale = 1.21 + u * 0.98; // sömlös fortsättning från orbit -> 2.19
+      const passScale = 1.27 + u * 0.98; // sömlös fortsättning från orbit -> 2.25
       const glideX = (-sp.side * 15 * u).toFixed(2); // +15% när vänster, -15% när höger
       const lampFade = u > 0.32 ? 1 - ease((u - 0.32) / 0.68) : 1;
       const nextForestFade = cur.i + 1 < lamps.length ? ease((u - 0.18) / 0.72) : 0;
@@ -345,9 +353,8 @@ function sceneForest() {
       bgForest.style.opacity = nextForestFade.toFixed(3);
       bgForest.style.transform = `translate(${bobX.toFixed(1)}px,${bobY.toFixed(1)}px) scale(${nextForestScale.toFixed(4)})`;
       flameEl.style.opacity = (0.4 * lampFade).toFixed(3);
-      txt.style.opacity = '0';
       themeEl.style.opacity = '0';
-      posePassMemories(cur);
+      posePassMemories();
     }
 
     // Förgrundsgranar som passerar längs vänster/höger kant under vandring

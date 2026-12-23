@@ -1,4 +1,4 @@
-/** Scen 10 — Swish (ORDER #012): 3D-lyxkassaskåp (borstad mässing, frostsilver, guld, kupolglas, 3D-tilt & fysisk 3D-låspinne) med oförändrad 2-lagersmatte och ett vred i taget. */
+/** Scen 10 — Swish (ORDER #013): 3D-lyxkassaskåp (borstad mässing, frostsilver, guld, kupolglas, 3D-tilt & fysisk 3D-mässingsbult) med direkt cirkelkopplat 3-ringspussel -> Swish-dragning. */
 import { createApp } from './common.js';
 import { fullCanvas, el, clamp, Particles, img, isReady } from '../util.js';
 import { spiritPoseName, preloadSpiritPoses } from '../spirit.js';
@@ -78,10 +78,7 @@ export function mount(ctx) {
       } else if (ev.type === 'pinBurst') {
         parts.burst(innerWidth / 2, innerHeight * 0.24, 28, { colors: ['#ffd27a', '#fff', '#3fd783'] });
         showSpiritBubble('Hörru, mässingsbulten är fusk!', 'shock', 'shock', 2200);
-      } else if (ev.type === 'layer1Clear') {
-        parts.burst(innerWidth / 2, innerHeight * 0.4, 42, { colors: ['#ffd27a', '#fff', '#3fd783'] });
-        showSpiritBubble('Oj! Valvet öppnar sig!', 'dizzy', 'dizzy', 2000);
-      } else if (ev.type === 'layer2Clear') {
+      } else if (ev.type === 'vaultClear') {
         parts.burst(innerWidth / 2, innerHeight * 0.4, 56, { colors: ['#3fd783', '#fff', '#ffd27a'] });
         showSpiritBubble('Whoooa… jag är helt yr!', 'dizzy', 'dizzy', 2400);
       } else if (ev.type === 'win') {
@@ -108,7 +105,7 @@ export function mount(ctx) {
         // Mjuk 3D-tilt och fysisk 3D-bult-glidning
         dragState.tiltX += (dragState.targetTiltX - dragState.tiltX) * Math.min(1, dt * 6);
         dragState.tiltY += (dragState.targetTiltY - dragState.tiltY) * Math.min(1, dt * 6);
-        const pinTarget = (s.layer === 1 && s.pinnedRing !== null) ? 1 : 0;
+        const pinTarget = (s.phase === 'safe' && s.pinnedRing !== null) ? 1 : 0;
         dragState.pinSlide += (pinTarget - dragState.pinSlide) * Math.min(1, dt * 12);
       }
       const { state, events } = reduceSwish(s, a);
@@ -182,7 +179,7 @@ export function mount(ctx) {
 
       cv.c.addEventListener('pointerdown', (e) => {
         const s = getState();
-        if (s.phase !== 'safe' || s.zooming) return;
+        if (s.phase !== 'safe') return;
         const rect = cv.c.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
@@ -191,8 +188,8 @@ export function mount(ctx) {
         const dy = y - cy;
         const dist = Math.hypot(dx, dy);
 
-        // Klick på fysiska 3D-låspinnen vid kl. 12 i Lager 2
-        if (s.layer === 1 && Math.abs(dx) < R * 0.38 && y < cy - R * 0.82 && y > cy - R * 1.56) {
+        // Klick på fysiska 3D-låspinnen vid kl. 12
+        if (Math.abs(dx) < R * 0.38 && y < cy - R * 0.82 && y > cy - R * 1.56) {
           if (s.pinnedRing !== null || pinnableRings(s).length > 0) {
             const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pinnableRings(s)[0];
             dispatch({ type: 'togglePin', ring: s.pinnedRing !== null ? s.pinnedRing : target });
@@ -219,7 +216,7 @@ export function mount(ctx) {
       cv.c.addEventListener('pointermove', (e) => {
         if (!dragState.active || e.pointerId !== dragState.pid) return;
         const s = getState();
-        if (s.phase !== 'safe' || s.zooming) return;
+        if (s.phase !== 'safe') return;
         if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 8) {
           dragState.moved = true;
         }
@@ -248,10 +245,10 @@ export function mount(ctx) {
       const endDrag = (e) => {
         if (!dragState.active || e.pointerId !== dragState.pid) return;
         const s = getState();
-        if (!dragState.moved && dragState.tapRing >= 0 && s.phase === 'safe' && !s.zooming) {
+        if (!dragState.moved && dragState.tapRing >= 0 && s.phase === 'safe') {
           ctx.audio.sfx('tap');
           dispatch({ type: 'selectRing', ring: dragState.tapRing });
-        } else if (dragState.moved && s.phase === 'safe' && !s.zooming) {
+        } else if (dragState.moved && s.phase === 'safe') {
           if (dragState.deltaSteps >= 0.36) dispatch({ type: 'turn', ring: s.selectedRing, dir: 1 });
           else if (dragState.deltaSteps <= -0.36) dispatch({ type: 'turn', ring: s.selectedRing, dir: -1 });
         }
@@ -316,8 +313,8 @@ export function mount(ctx) {
     render(s, view) {
       const { g, w, h } = view.cv;
       // Subtil CSS 3D-tilt på hela kassaskåpsytan
-      const zoomTilt = s.zooming ? Math.sin(s.zoomT * Math.PI) * 8 : 0;
-      view.cv.c.style.transform = `perspective(900px) rotateX(${(dragState.tiltX + zoomTilt).toFixed(2)}deg) rotateY(${dragState.tiltY.toFixed(2)}deg)`;
+      const openTilt = s.phase === 'slide' && s.flashTimer > 0 ? Math.sin((s.flashTimer / 0.9) * Math.PI) * 7 : 0;
+      view.cv.c.style.transform = `perspective(900px) rotateX(${(dragState.tiltX + openTilt).toFixed(2)}deg) rotateY(${dragState.tiltY.toFixed(2)}deg)`;
 
       // Djup skuggvinjett
       const bgBase = g.createRadialGradient(w / 2, h * 0.41, 20, w / 2, h * 0.41, Math.hypot(w, h) * 0.72);
@@ -330,20 +327,18 @@ export function mount(ctx) {
       const cx = w / 2;
       const cy = h * 0.41;
       const R = Math.min(w * 0.36, h * 0.235);
-      const ease = s.zooming ? 1 - Math.pow(1 - s.zoomT, 2) : 0;
-      const camZoom = s.layer === 1 ? 1.55 : 1 + 0.55 * ease;
 
       // Massivt yttre kassaskåpshus med swish-vault.webp i rik kontrast
       const vault = img('swish-vault.webp');
       if (isReady(vault)) {
-        const vr = R * 1.62 * (1 + (camZoom - 1) * 0.35);
+        const vr = R * 1.62;
         g.save();
         g.beginPath();
         g.arc(cx, cy, Math.min(vr, Math.hypot(w, h)), 0, TAU);
         g.clip();
         g.translate(cx, cy);
-        g.rotate(s.t * 0.025 * (s.layer % 2 ? -1 : 1));
-        g.globalAlpha = s.phase === 'slide' ? 0.32 : 0.52;
+        g.rotate(s.t * 0.025);
+        g.globalAlpha = s.phase === 'slide' ? 0.34 : 0.54;
         g.drawImage(vault, -vr, -vr, vr * 2, vr * 2);
         g.restore();
         g.globalAlpha = 1;
@@ -373,17 +368,14 @@ export function mount(ctx) {
       // Steglös förhandsrotation under aktiv dragning
       const previewDelta = new Array(3).fill(0);
       if (dragState.active && dragState.moved && Math.abs(dragState.deltaSteps) > 0.001) {
-        for (const [idx, dir] of getCoupling(s.layer, s.selectedRing, 1, s.pinnedRing)) {
+        for (const [idx, dir] of getCoupling(s.selectedRing, 1, s.pinnedRing)) {
           previewDelta[idx] = dragState.deltaSteps * dir;
         }
       }
 
-      // 3D-ringarna (eller 3D-valvöppning mellan Lager 1 och Lager 2)
-      if (s.zooming) {
-        drawVaultRings3D(g, cx, cy, R * (1 + 1.45 * ease), 1 - ease, s, 0, previewDelta);
-        drawVaultRings3D(g, cx, cy, R * (0.38 + 0.62 * ease), ease, s, 1, previewDelta);
-      } else if (s.phase === 'safe') {
-        drawVaultRings3D(g, cx, cy, R, 1, s, s.layer, previewDelta);
+      // 3D-ringarna eller 3D-valvöppning -> grön Swish-dragning
+      if (s.phase === 'safe') {
+        drawVaultRings3D(g, cx, cy, R, 1, s, previewDelta);
       } else {
         g.save();
         g.translate(cx, cy);
@@ -473,7 +465,7 @@ export function mount(ctx) {
     g.beginPath(); g.arc(cx, cy, domeR * 1.15, 0, TAU); g.fill();
 
     // Levande Swish-ande inuti kärnan (normal alpha-blend)
-    const spiritMood = s.phase === 'slide' ? 'dizzy' : dragState.spiritMoodTimer > 0 ? dragState.spiritMood : (s.layer === 1 ? 'dizzy' : (Math.sin(s.t * 0.9) > 0.3 ? 'laugh' : 'idle'));
+    const spiritMood = s.phase === 'slide' ? 'dizzy' : dragState.spiritMoodTimer > 0 ? dragState.spiritMood : (Math.sin(s.t * 0.9) > 0.3 ? 'laugh' : 'idle');
     const spImg = img(spiritPoseName(spiritMood));
     const spiritSize = domeR * 1.65;
     const bobY = Math.sin(s.t * 3.1) * 3.5;
@@ -531,24 +523,21 @@ export function mount(ctx) {
     if (s.notice && s.noticeTimer > 0) {
       hintEl.textContent = s.notice;
       hintEl.classList.toggle('warn', s.shakeTimer > 0);
-    } else if (s.layer === 0) {
-      hintEl.textContent = 'Lager 1/2 — Rikta alla 3 ädelstensskåror mot kl. 12';
-      hintEl.classList.remove('warn');
     } else {
-      hintEl.textContent = 'Lager 2/2 — Hjulen går runt! Lås ett hjul vid kl. 12 med bulten';
+      hintEl.textContent = 'Knäck Swish-kassaskåpet — Lås ett hjul vid kl. 12 med pinnen!';
       hintEl.classList.remove('warn');
     }
 
-    const coup = getCoupling(s.layer, s.selectedRing, 1, s.pinnedRing);
+    const coup = getCoupling(s.selectedRing, 1, s.pinnedRing);
     const drivenTxt = coup.map(([idx, d]) => `${RING_NAMES[idx]}${d < 0 ? ' (bakåt)' : ''}`).join(' + ') || 'Ingen';
-    const lockPrefix = s.layer === 1 && s.pinnedRing !== null ? `🔒 ${RING_NAMES[s.pinnedRing]} låst • ` : '';
+    const lockPrefix = s.pinnedRing !== null ? `🔒 ${RING_NAMES[s.pinnedRing]} låst • ` : '';
     couplingEl.textContent = `${lockPrefix}Aktiv: ${RING_NAMES[s.selectedRing]} → vrider ${drivenTxt}`;
 
     const opt = s.help ? nextOptimalStep(s) : null;
 
     ringBtns.forEach((btn, idx) => {
       const atZero = s.rings[idx] === 0;
-      const isPinned = s.layer === 1 && s.pinnedRing === idx;
+      const isPinned = s.pinnedRing === idx;
       const isSelected = s.selectedRing === idx;
       const isHelp = opt && opt.kind === 'turn' && opt.ring === idx;
       btn.classList.toggle('active', isSelected);
@@ -561,27 +550,23 @@ export function mount(ctx) {
     turnLBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'turn' && opt.dir < 0));
     turnRBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'turn' && opt.dir > 0));
 
-    if (s.layer === 1 && !s.zooming) {
-      pinBtn.hidden = false;
-      const pList = pinnableRings(s);
-      if (s.pinnedRing !== null) {
-        pinBtn.disabled = false;
-        pinBtn.textContent = `🔓 Lossa ${RING_NAMES[s.pinnedRing]}`;
-        pinBtn.classList.toggle('pinned', true);
-        pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'unpin'));
-      } else {
-        const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pList[0];
-        pinBtn.disabled = pList.length === 0;
-        pinBtn.textContent = target !== undefined ? `📍 Lås ${RING_NAMES[target]} vid kl. 12` : '📍 Lås vid kl. 12';
-        pinBtn.classList.toggle('pinned', false);
-        pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'pin'));
-      }
+    pinBtn.hidden = false;
+    const pList = pinnableRings(s);
+    if (s.pinnedRing !== null) {
+      pinBtn.disabled = false;
+      pinBtn.textContent = `🔓 Lossa ${RING_NAMES[s.pinnedRing]}`;
+      pinBtn.classList.toggle('pinned', true);
+      pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'unpin'));
     } else {
-      pinBtn.hidden = true;
+      const target = s.rings[s.selectedRing] === 0 ? s.selectedRing : pList[0];
+      pinBtn.disabled = pList.length === 0;
+      pinBtn.textContent = target !== undefined ? `📍 Lås ${RING_NAMES[target]} vid kl. 12` : '📍 Lås vid kl. 12';
+      pinBtn.classList.toggle('pinned', false);
+      pinBtn.classList.toggle('help-glow', Boolean(opt && opt.kind === 'pin'));
     }
   }
 
-  function drawVaultRings3D(g, cx, cy, R, alpha, s, layerIdx, previewDelta) {
+  function drawVaultRings3D(g, cx, cy, R, alpha, s, previewDelta) {
     if (alpha <= 0.01) return;
     const radii = [R * 1.0, R * 0.72, R * 0.45];
     const widths = [R * 0.21, R * 0.19, R * 0.16];
@@ -618,13 +603,13 @@ export function mount(ctx) {
       const r = radii[i];
       const lw = widths[i];
       const m = metals[i];
-      const stepVal = layerIdx === s.layer ? (s.visualSteps[i] + (previewDelta[i] || 0)) : s.rings[i];
+      const stepVal = s.visualSteps[i] + (previewDelta[i] || 0);
       const shakeOff = s.shakeTimer > 0 && s.shakeRing === i ? Math.sin(s.t * 55) * 0.08 * (s.shakeTimer / 0.45) : 0;
       const rot = stepVal * STEP_RAD + shakeOff;
-      const atZero = layerIdx === s.layer && s.rings[i] === 0;
-      const isSelected = layerIdx === s.layer && s.selectedRing === i;
-      const isLinked = layerIdx === s.layer && s.linkTimer > 0 && s.linkRings.includes(i);
-      const isPinned = layerIdx === 1 && s.layer === 1 && s.pinnedRing === i;
+      const atZero = s.rings[i] === 0;
+      const isSelected = s.selectedRing === i;
+      const isLinked = s.linkTimer > 0 && s.linkRings.includes(i);
+      const isPinned = s.pinnedRing === i;
 
       g.save();
       g.globalAlpha = alpha * (isSelected ? 1.0 : 0.84);
@@ -724,8 +709,8 @@ export function mount(ctx) {
       g.lineWidth = 1.2;
       g.stroke();
 
-      // Nyckelhål i Lager 2 när ringen står på kl. 12
-      if (layerIdx === 1 && s.layer === 1 && atZero && !isPinned) {
+      // Nyckelhål när ringen står på kl. 12
+      if (atZero && !isPinned) {
         g.fillStyle = '#0f0a00';
         g.beginPath();
         g.arc(0, -r - lw * 0.08, lw * 0.13, 0, TAU);
@@ -754,8 +739,8 @@ export function mount(ctx) {
     }
 
     // Lysande energilänk mellan kopplade (olåsta) ringar i djupet
-    const activeLinks = s.linkRings.filter((idx) => !(layerIdx === 1 && s.pinnedRing === idx));
-    if (layerIdx === s.layer && s.linkTimer > 0 && activeLinks.length >= 2) {
+    const activeLinks = s.linkRings.filter((idx) => s.pinnedRing !== idx);
+    if (s.linkTimer > 0 && activeLinks.length >= 2) {
       const la = s.linkTimer / 0.35;
       g.save();
       g.strokeStyle = `rgba(255, 215, 110, ${la})`;
@@ -773,56 +758,54 @@ export function mount(ctx) {
       g.restore();
     }
 
-    // Fysisk 3D-mässingsbult ovanför kl. 12 i Lager 2 som glider ner i nyckelhålet
-    if (layerIdx === 1 && s.layer === 1) {
-      const canPin = pinnableRings(s).length > 0;
-      const slide = dragState.pinSlide;
-      if (s.pinnedRing !== null || slide > 0.02) {
-        const pr = s.pinnedRing !== null ? radii[s.pinnedRing] : radii[0];
-        const boltTop = cy - R * 1.40;
-        const boltLen = 18 + (R * 1.40 - pr + 12) * Math.max(0.15, slide);
-        g.save();
-        const boltGrad = g.createLinearGradient(cx - 8, 0, cx + 8, 0);
-        boltGrad.addColorStop(0, '#6e4508');
-        boltGrad.addColorStop(0.35, '#fff4be');
-        boltGrad.addColorStop(0.68, '#d49a2a');
-        boltGrad.addColorStop(1, '#5a3605');
-        g.fillStyle = boltGrad;
-        g.strokeStyle = '#331d00';
-        g.lineWidth = 2;
-        g.shadowColor = '#ffd27a';
-        g.shadowBlur = 18;
-        g.beginPath();
-        g.roundRect(cx - 7.5, boltTop, 15, boltLen, 7);
-        g.fill();
-        g.stroke();
-        // Kraftigt 3D-bulthuvud
-        g.beginPath();
-        g.arc(cx, boltTop, 13, 0, TAU);
-        g.fill();
-        g.stroke();
-        g.restore();
-      } else if (canPin) {
-        const pulse = 0.72 + 0.28 * Math.sin(s.t * 6);
-        g.save();
-        g.globalAlpha = alpha * pulse;
-        const headGrad = g.createRadialGradient(cx - 4, cy - R * 1.40 - 4, 2, cx, cy - R * 1.40, 14);
-        headGrad.addColorStop(0, '#fff7cf');
-        headGrad.addColorStop(0.6, '#f2b13e');
-        headGrad.addColorStop(1, '#7a4b09');
-        g.fillStyle = headGrad;
-        g.shadowColor = '#ffd27a';
-        g.shadowBlur = 16;
-        g.beginPath();
-        g.arc(cx, cy - R * 1.40, 14, 0, TAU);
-        g.fill();
-        g.fillStyle = '#2a1600';
-        g.font = 'bold 12px sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('📍', cx, cy - R * 1.40);
-        g.restore();
-      }
+    // Fysisk 3D-mässingsbult ovanför kl. 12 som glider ner i nyckelhålet
+    const canPin = pinnableRings(s).length > 0;
+    const slide = dragState.pinSlide;
+    if (s.pinnedRing !== null || slide > 0.02) {
+      const pr = s.pinnedRing !== null ? radii[s.pinnedRing] : radii[0];
+      const boltTop = cy - R * 1.40;
+      const boltLen = 18 + (R * 1.40 - pr + 12) * Math.max(0.15, slide);
+      g.save();
+      const boltGrad = g.createLinearGradient(cx - 8, 0, cx + 8, 0);
+      boltGrad.addColorStop(0, '#6e4508');
+      boltGrad.addColorStop(0.35, '#fff4be');
+      boltGrad.addColorStop(0.68, '#d49a2a');
+      boltGrad.addColorStop(1, '#5a3605');
+      g.fillStyle = boltGrad;
+      g.strokeStyle = '#331d00';
+      g.lineWidth = 2;
+      g.shadowColor = '#ffd27a';
+      g.shadowBlur = 18;
+      g.beginPath();
+      g.roundRect(cx - 7.5, boltTop, 15, boltLen, 7);
+      g.fill();
+      g.stroke();
+      // Kraftigt 3D-bulthuvud
+      g.beginPath();
+      g.arc(cx, boltTop, 13, 0, TAU);
+      g.fill();
+      g.stroke();
+      g.restore();
+    } else if (canPin) {
+      const pulse = 0.72 + 0.28 * Math.sin(s.t * 6);
+      g.save();
+      g.globalAlpha = alpha * pulse;
+      const headGrad = g.createRadialGradient(cx - 4, cy - R * 1.40 - 4, 2, cx, cy - R * 1.40, 14);
+      headGrad.addColorStop(0, '#fff7cf');
+      headGrad.addColorStop(0.6, '#f2b13e');
+      headGrad.addColorStop(1, '#7a4b09');
+      g.fillStyle = headGrad;
+      g.shadowColor = '#ffd27a';
+      g.shadowBlur = 16;
+      g.beginPath();
+      g.arc(cx, cy - R * 1.40, 14, 0, TAU);
+      g.fill();
+      g.fillStyle = '#2a1600';
+      g.font = 'bold 12px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('📍', cx, cy - R * 1.40);
+      g.restore();
     }
 
     g.restore();

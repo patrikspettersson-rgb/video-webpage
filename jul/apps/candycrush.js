@@ -1,10 +1,10 @@
-/** Scen 8 — Jul-Crush 6×6 (ORDER #012): 6 frysta isrutor (2×3) direkt på brädet, 14 drag, specialgodis, realtidsdrag & anti-frys. */
+/** Scen 8 — Jul-Crush 6×6 (ORDER #013): 4 fasta, oflyttbara isblock (2×2 i mitten), 15 drag, isbrytning intill, specialgodis & anti-frys. */
 import { createApp } from './common.js';
 import { el } from '../util.js';
 import { createSpiritActor } from '../spirit.js';
 import {
-  SIZE, CELLS, MAX_HP,
-  cellType, cellSpecial, newState, isValidSwap, isSpecialSwap,
+  SIZE, CELLS, MAX_HP, MAX_MOVES,
+  cellType, cellSpecial, isIceBlock, newState, isValidSwap, isSpecialSwap,
   executeSpecialSwap, neighbors, stepCascade, ensurePlayable, bestMove, countFrozenTiles,
 } from './candy-engine.js';
 
@@ -41,7 +41,7 @@ export function mount(ctx) {
       popText: '',
       idle: 0,
       shiverT: 2.4,
-      msg: 'Krossa alla 6 frysta isrutor på brädet! Matcha på eller intill isen ❄️',
+      msg: 'Krossa de 4 fasta isblocken! Matcha godis direkt intill isen ❄️',
     }),
     reduce(s, a) {
       if (a.type === 'tick') {
@@ -49,7 +49,7 @@ export function mount(ctx) {
         s.shiverT = (s.shiverT || 0) - a.dt;
         if (s.shiverT <= 0 && !s.busy) {
           s.shiverT = 4.2;
-          if (s.hp > 2) {
+          if (s.hp > 1) {
             spirit?.react('shiver');
             boardSpirit?.react('shiver');
             ctx.audio.playSpiritVoice?.('shiver');
@@ -67,7 +67,13 @@ export function mount(ctx) {
       }
       if (a.type === 'nisse') {
         const extra = s.help ? 0 : 4;
-        const nextIce = s.ice.map((v) => (v > 0 ? Math.max(0, v - 1) : 0));
+        const prevIce = s.ice;
+        const nextIce = prevIce.map((v) => (v > 0 ? Math.max(0, v - 1) : 0));
+        // Om något isblock krossades av Nisse -> fyll på nya godisar säkert
+        let nextGrid = s.grid;
+        if (nextIce.some((v, idx) => prevIce[idx] > 0 && v === 0)) {
+          nextGrid = ensurePlayable(s.grid, Math.random, 2, nextIce).grid;
+        }
         const hp = countFrozenTiles(nextIce);
         const won = hp <= 0;
         if (hp < s.hp) ctx.audio.playIceCrack?.(true);
@@ -75,16 +81,26 @@ export function mount(ctx) {
         return {
           ...s,
           help: true,
+          grid: nextGrid,
           ice: nextIce,
           hp,
           moves: s.moves + extra,
           won,
           status: won ? 'win' : s.status,
-          hint: won ? null : bestMove(s.grid, nextIce),
+          hint: won ? null : bestMove(nextGrid, nextIce),
           idle: 0,
           msg: won
-            ? '💥 Nisse smälte sista isen! Swish-anden är fri!'
+            ? '💥 Nisse smälte sista isblocket! Swish-anden är fri!'
             : (extra ? '🎅 Nisse gav +4 drag & smälte 1 lager is!' : '🎅 Nisse smälte 1 lager is och visar bästa bytet!'),
+        };
+      }
+      if (a.type === 'blockedIce') {
+        ctx.audio.sfx('frost');
+        return {
+          ...s,
+          sel: -1,
+          idle: 0,
+          msg: 'Isblocket sitter fast! Matcha godis intill (0 drag) ❄️',
         };
       }
       if (a.type === 'invalidSwap') {
@@ -98,7 +114,7 @@ export function mount(ctx) {
       }
       if (a.type === 'beginSwap') {
         const { a: i0, b: i1 } = a;
-        if (s.busy || s.status !== 'play' || !isValidSwap(s.grid, i0, i1)) return s;
+        if (s.busy || s.status !== 'play' || !isValidSwap(s.grid, i0, i1, s.ice)) return s;
         const grid = s.grid.slice();
         [grid[i0], grid[i1]] = [grid[i1], grid[i0]];
         return {
@@ -117,7 +133,7 @@ export function mount(ctx) {
       }
       if (a.type === 'specialMove') {
         const { a: i0, b: i1 } = a;
-        if (s.busy || s.status !== 'play' || !isSpecialSwap(s.grid, i0, i1)) return s;
+        if (s.busy || s.status !== 'play' || !isSpecialSwap(s.grid, i0, i1, s.ice)) return s;
         return {
           ...s,
           moves: Math.max(0, s.moves - 1),
@@ -148,22 +164,22 @@ export function mount(ctx) {
 
         if (iceBroken && iceBroken.length > 0) {
           if (hp <= 0) {
-            spirit?.say('Nej! Isfängelset sprängdes!', { mood: 'shock', voice: false, audio: ctx.audio, duration: 1500 });
+            spirit?.say('Nej! Isblocken krossades!', { mood: 'shock', voice: false, audio: ctx.audio, duration: 1500 });
             spirit?.dartAway(ctx.audio);
             boardSpirit?.dartAway(ctx.audio);
           } else {
-            const nextMood = hp <= 2 ? 'dizzy' : 'idle';
+            const nextMood = hp <= 1 ? 'dizzy' : 'idle';
             spirit?.react('shock', { restoreMood: nextMood });
             boardSpirit?.react('shock', { restoreMood: nextMood });
-            const line = shattered ? 'Aj! En isruta krossades!' : 'Brrr! Isen spricker!';
+            const line = shattered ? 'Aj! Ett isblock krossades!' : 'Brrr! Isen spricker!';
             spirit?.say(line, { mood: 'shock', voice: 'hit', audio: ctx.audio, duration: 1600 });
           }
         }
 
         const popText = hp <= 0
-          ? '💥 ISFÄNGELSET KROSSAT!'
+          ? '💥 ALLA ISBLOCK KROSSADE!'
           : hasMega
-            ? `🌟 FÄRGBOMB! (${iceBroken?.length || 0} isrutor)`
+            ? `🌟 FÄRGBOMB! (${iceBroken?.length || 0} isblock)`
             : hasBeam
               ? '🍭 POLKAGRIS-STRÅLE!'
               : hasBombSpawn
@@ -207,8 +223,8 @@ export function mount(ctx) {
           won,
           lost,
           status: won ? 'win' : lost ? 'lose' : 'play',
-          loseMsg: lost ? 'Slut på drag — isrutorna höll!' : '',
-          msg: won ? '💥 Alla 6 isrutor krossade! Swish-anden flyr vidare!' : s.msg,
+          loseMsg: lost ? 'Slut på drag — isblocken höll!' : '',
+          msg: won ? '💥 Alla 4 isblock krossade! Swish-anden flyr vidare!' : s.msg,
           hint: !won && !lost && s.help ? bestMove(s.grid, s.ice) : null,
         };
       }
@@ -223,11 +239,11 @@ export function mount(ctx) {
           falls: new Array(CELLS).fill(0),
           spawned: [],
           status: won ? 'win' : lost ? 'lose' : 'play',
-          loseMsg: lost ? 'Slut på drag — isrutorna höll!' : '',
+          loseMsg: lost ? 'Slut på drag — isblocken höll!' : '',
         };
       }
       if (a.type === 'select') {
-        if (s.busy || s.status !== 'play') return s;
+        if (s.busy || s.status !== 'play' || isIceBlock(s.ice, a.i)) return s;
         const i = a.i;
         if (s.sel < 0) { ctx.audio.sfx('tap'); return { ...s, sel: i, idle: 0 }; }
         if (s.sel === i) return { ...s, sel: -1, idle: 0 };
@@ -248,9 +264,9 @@ export function mount(ctx) {
             <div class="cc-spark-target"></div>
           </div>
           <div class="cc-hud">
-            <div class="cc-hp-lbl">FRYSTA ISRUTOR: <b class="cc-hp-val">6/6</b></div>
+            <div class="cc-hp-lbl">ISBLOCK KVAR: <b class="cc-hp-val">${MAX_HP}/${MAX_HP}</b></div>
             <div class="cc-hp-bar"><i></i></div>
-            <div class="cc-mv-lbl">DRAG KVAR: <b class="cc-mv-val">14</b></div>
+            <div class="cc-mv-lbl">DRAG KVAR: <b class="cc-mv-val">${MAX_MOVES}</b></div>
           </div>
         </div>
         <div class="cc-info"></div>
@@ -264,11 +280,11 @@ export function mount(ctx) {
       const spiritMount = view.body.querySelector('.cc-spirit-mount');
       spirit = createSpiritActor(spiritMount, { mood: 'idle', audio: ctx.audio, size: 58, className: 'spirit-ice-actor' });
       const prisonMount = view.body.querySelector('.cc-ice-prison');
-      boardSpirit = createSpiritActor(prisonMount, { mood: 'idle', audio: ctx.audio, size: 88, className: 'spirit-board-trapped' });
+      boardSpirit = createSpiritActor(prisonMount, { mood: 'idle', audio: ctx.audio, size: 78, className: 'spirit-board-trapped' });
       later(() => {
         spirit?.react('shiver');
         boardSpirit?.react('shiver');
-        spirit?.say('Brrr! Krossa isen!', { mood: 'idle', voice: 'shiver', audio: ctx.audio, duration: 1800 });
+        spirit?.say('Brrr! Krossa isblocken!', { mood: 'idle', voice: 'shiver', audio: ctx.audio, duration: 1800 });
       }, 250);
 
       const grid = view.body.querySelector('.cc-grid');
@@ -292,6 +308,17 @@ export function mount(ctx) {
         }, 900);
       };
 
+      const blockShake = (...indices) => {
+        for (const idx of indices) {
+          const tile = idx >= 0 ? view.cells?.[idx] : null;
+          if (!tile) continue;
+          tile.classList.remove('cc-block-shake');
+          void tile.offsetWidth;
+          tile.classList.add('cc-block-shake');
+          later(() => tile.classList.remove('cc-block-shake'), 360);
+        }
+      };
+
       const spawnIceShards = (cellIdx, heavy = false) => {
         const cell = view.cells?.[cellIdx];
         const wrap = view.body.querySelector('.cc-gridwrap');
@@ -300,11 +327,11 @@ export function mount(ctx) {
         const cr = cell.getBoundingClientRect();
         const cx = cr.left + cr.width / 2 - wr.left;
         const cy = cr.top + cr.height / 2 - wr.top;
-        const count = heavy ? 9 : 5;
+        const count = heavy ? 11 : 6;
         for (let k = 0; k < count; k++) {
           const p = el('div', 'cc-shard');
           const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
-          const dist = (heavy ? 32 : 20) + Math.random() * 26;
+          const dist = (heavy ? 36 : 20) + Math.random() * 28;
           p.style.left = `${cx}px`;
           p.style.top = `${cy}px`;
           fxLayer.appendChild(p);
@@ -414,7 +441,7 @@ export function mount(ctx) {
         const res = stepCascade(cur.grid, Math.random, preferredOrigins, cur.ice);
         if (!res.matched) {
           if (cur.hp > 0 && cur.moves > 0) {
-            const check = ensurePlayable(cur.grid);
+            const check = ensurePlayable(cur.grid, Math.random, 2, cur.ice);
             if (check.shuffled) {
               dispatch({ type: 'shuffled', grid: check.grid });
               showPop('Blandar julgodis! ✨');
@@ -424,7 +451,10 @@ export function mount(ctx) {
           dispatch({ type: 'finishMove' });
           return;
         }
-        res.cleared.slice(0, 8).forEach((idx) => spawnSugarParticles(idx, TINT[cellType(cur.grid[idx])] || '#ffd27a'));
+        res.cleared.slice(0, 8).forEach((idx) => {
+          const t = cellType(cur.grid[idx]);
+          if (t >= 0) spawnSugarParticles(idx, TINT[t] || '#ffd27a');
+        });
         res.iceBroken?.forEach((hit) => spawnIceShards(hit.idx, hit.after === 0));
         res.beams?.forEach((bm) => spawnBeam(bm.idx, bm.special));
         dispatch({ type: 'cascadeStep', ...res, step });
@@ -436,16 +466,24 @@ export function mount(ctx) {
       const executeSwap = (i0, i1) => {
         const s = getState();
         if (s.busy || s.status !== 'play') return;
-        if (!isValidSwap(s.grid, i0, i1)) {
+        if (isIceBlock(s.ice, i0) || isIceBlock(s.ice, i1)) {
+          blockShake(i0, i1);
+          dispatch({ type: 'blockedIce' });
+          return;
+        }
+        if (!isValidSwap(s.grid, i0, i1, s.ice)) {
           animatePair(i0, i1, false);
           dispatch({ type: 'invalidSwap', a: i0, b: i1 });
           return;
         }
-        if (isSpecialSwap(s.grid, i0, i1)) {
+        if (isSpecialSwap(s.grid, i0, i1, s.ice)) {
           const res = executeSpecialSwap(s.grid, i0, i1, Math.random, s.ice);
           dispatch({ type: 'specialMove', a: i0, b: i1 });
           resetWatchdog();
-          res.cleared.slice(0, 12).forEach((idx) => spawnSugarParticles(idx, TINT[cellType(s.grid[idx])] || '#ffd27a'));
+          res.cleared.slice(0, 12).forEach((idx) => {
+            const t = cellType(s.grid[idx]);
+            if (t >= 0) spawnSugarParticles(idx, TINT[t] || '#ffd27a');
+          });
           res.iceBroken?.forEach((hit) => spawnIceShards(hit.idx, hit.after === 0));
           res.beams?.forEach((bm) => spawnBeam(bm.idx, bm.special));
           later(() => {
@@ -480,6 +518,13 @@ export function mount(ctx) {
         b.addEventListener('pointerdown', (e) => {
           const s = getState();
           if (s.busy || s.status !== 'play') return;
+          if (isIceBlock(s.ice, i)) {
+            drag.active = false;
+            drag.skipClick = true;
+            blockShake(i);
+            dispatch({ type: 'blockedIce' });
+            return;
+          }
           drag.active = true;
           drag.i = i;
           drag.neighbor = -1;
@@ -492,6 +537,7 @@ export function mount(ctx) {
         });
         b.addEventListener('pointermove', (e) => {
           if (!drag.active || drag.swiped || drag.i !== i) return;
+          const s = getState();
           const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
           const step = (grid.getBoundingClientRect().width || 300) / SIZE;
           const thresh = Math.max(15, Math.min(20, step * 0.28));
@@ -500,6 +546,17 @@ export function mount(ctx) {
           const r1 = r0 + (horiz ? 0 : (dy > 0 ? 1 : -1));
           const c1 = c0 + (horiz ? (dx > 0 ? 1 : -1) : 0);
           const nb = (r1 >= 0 && r1 < SIZE && c1 >= 0 && c1 < SIZE) ? (r1 * SIZE + c1) : -1;
+
+          // Total spärr mot att dra in i ett fast isblock -> blockShake & 0 förbrukade drag!
+          if (nb >= 0 && isIceBlock(s.ice, nb)) {
+            drag.active = false;
+            drag.swiped = true;
+            drag.skipClick = true;
+            clearDragVisual();
+            blockShake(nb, i);
+            dispatch({ type: 'blockedIce' });
+            return;
+          }
 
           if (drag.neighbor >= 0 && drag.neighbor !== nb && view.cells?.[drag.neighbor]) {
             view.cells[drag.neighbor].style.transform = '';
@@ -531,6 +588,11 @@ export function mount(ctx) {
           if (drag.skipClick) { drag.skipClick = false; return; }
           const s = getState();
           if (s.busy || s.status !== 'play') return;
+          if (isIceBlock(s.ice, i)) {
+            blockShake(i);
+            dispatch({ type: 'blockedIce' });
+            return;
+          }
           if (s.sel >= 0 && s.sel !== i && neighbors(s.sel).includes(i)) {
             executeSwap(s.sel, i);
           } else {
@@ -554,17 +616,31 @@ export function mount(ctx) {
     render(s, view) {
       view.cells.forEach((b, i) => {
         const cell = s.grid[i];
+        const iceLv = s.ice ? (s.ice[i] || 0) : 0;
+        const frozenBlock = iceLv > 0;
+
+        b.dataset.ice = String(iceLv);
+        b.classList.toggle('cc-ice-block', frozenBlock);
+        b.classList.toggle('cc-ice-2', iceLv === 2);
+        b.classList.toggle('cc-ice-1', iceLv === 1);
+
+        if (frozenBlock) {
+          if (b.textContent !== '🧊') b.textContent = '🧊';
+          b.classList.remove('cc-striped-h', 'cc-striped-v', 'cc-colorbomb', 'cc-match', 'cc-hint');
+          b.style.background = iceLv === 2
+            ? 'radial-gradient(circle at 30% 25%,#ffffffcc,#9be6ff88 45%,#1d6094dd 100%)'
+            : 'radial-gradient(circle at 30% 25%,#ffffff99,#7bd5ff66 45%,#184870cc 100%)';
+          b.style.transform = '';
+          return;
+        }
+
         const sp = cellSpecial(cell);
         const v = cellType(cell);
-        const iceLv = s.ice ? (s.ice[i] || 0) : 0;
         const g = sp === 'colorbomb' ? '🔮' : (EMOJI[v] ?? '');
         if (b.textContent !== g) b.textContent = g;
-        b.dataset.ice = String(iceLv);
         b.classList.toggle('cc-striped-h', sp === 'striped-h');
         b.classList.toggle('cc-striped-v', sp === 'striped-v');
         b.classList.toggle('cc-colorbomb', sp === 'colorbomb');
-        b.classList.toggle('cc-ice-2', iceLv === 2);
-        b.classList.toggle('cc-ice-1', iceLv === 1);
 
         const hint = s.hint && (s.hint[0] === i || s.hint[1] === i);
         const col = sp === 'colorbomb' ? '#ff9aff' : (TINT[v] || '#fff');

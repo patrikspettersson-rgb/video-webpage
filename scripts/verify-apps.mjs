@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * scripts/verify-apps.mjs — snabbt Node-röktest av alla 5 Jul-OS-appar + spirit3d fallback (ORDER #012).
+ * scripts/verify-apps.mjs — snabbt Node-röktest av alla 5 Jul-OS-appar + 2.5D Pixar-ande (ORDER #013).
  * Minimal DOM (jsdom) + Canvas-mock + manuell requestAnimationFrame-klocka. Ingen webbläsare.
  */
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -89,25 +90,28 @@ async function open(id) {
 }
 const finish = (h) => { h.app.destroy(); h.stage.innerHTML = ''; };
 
-// ---------------------------------------------------------------- 0) Spirit3D fallback utan WebGL
-await test('Spirit3D: faller tillbaka rent till jul/spirit.js utan WebGL i Node/jsdom', async () => {
-  const { createSpirit3D } = await import(pathToFileURL(path.join(ROOT, 'jul/spirit3d.js')).href);
+// ---------------------------------------------------------------- 0) Pixar-ande (jul/spirit.js) & 0 spirit3d/three-referenser
+await test('Pixar-ande: jul/spirit3d.js borttagen och jul/spirit.js 2.5D-animation fungerar', async () => {
+  assert(!fs.existsSync(path.join(ROOT, 'jul/spirit3d.js')), 'jul/spirit3d.js måste vara borttagen');
+  const { createSpiritActor, spiritPoseName } = await import(pathToFileURL(path.join(ROOT, 'jul/spirit.js')).href);
   const stage = document.getElementById('stage');
-  const sp = createSpirit3D(stage, { mood: 'idle', audio });
-  assert(sp.is3D === false, 'is3D === false utan WebGL');
-  assert(stage.querySelector('.spirit-actor'), '2D-fallback spirit-actor monterad');
+  const sp = createSpiritActor(stage, { mood: 'idle', audio, className: 'spirit-ar' });
+  assert(stage.querySelector('.spirit-actor.spirit-ar'), 'Pixar spirit-actor monterad');
+  assert(spiritPoseName('struggle') === 'swish-spirit-dizzy.webp', 'struggle-pose mappad');
   sp.setMood('laugh');
   sp.react('shock');
-  sp.setPosition(0.5, 0.4, 1.1);
-  sp.setScreenTarget(180, 320, { visible: true, alpha: 0.9, scale: 1.05 });
+  sp.triggerSquash(0.7);
+  sp.set25D({ x: 140, y: 260, scale: 1.15, alpha: 0.95, visible: true, trail: true });
+  sp.set25D({ x: 240, y: 250, scale: 0.9, alpha: 1, visible: true, trail: true });
+  sp.set25D({ x: 150, y: 260, scale: 1.1, alpha: 1, visible: true, trail: true });
   sp.setMood('dizzy');
   sp.setMood('struggle');
-  pump(4);
-  sp.dispose();
-  assert(!stage.querySelector('.spirit-actor'), 'dispose rensar DOM rent');
+  pump(5);
+  sp.destroy();
+  assert(!stage.querySelector('.spirit-actor'), 'destroy rensar DOM rent');
 });
 
-// ---------------------------------------------------------------- 1) Spotify A -> B 3D-vinyllabyrint
+// ---------------------------------------------------------------- 1) Spotify A -> B 3D-vinyllabyrint (orörd)
 await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hjälp & vinst', async () => {
   const h = await open('spotify');
   const { gyroToTilt, isBassGateOpen, WALLS } = h.mod;
@@ -117,7 +121,6 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   assert(isBassGateOpen(2.8, true) === true, 'Nisse-hjälp håller basporten permanent öppen');
   assert(h.app.getState().track === 1, 'startar på Spår 1 (Start A)');
 
-  // Styr kulan fysiskt genom Port 1 -> Port 2 -> Port 3 -> Mål B
   h.app.dispatch({ type: 'nisse' });
   const steerTo = (tx, ty) => {
     const s = h.app.getState();
@@ -144,10 +147,8 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
     } else {
       const diff = ((targetWall.gateAng - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
       if (Math.abs(diff) < targetWall.gateHalf * 0.7) {
-        // Rakt in genom porten!
         steerTo(Math.cos(targetWall.gateAng) * (targetWall.r - 0.14), Math.sin(targetWall.gateAng) * (targetWall.r - 0.14));
       } else {
-        // Följ spåret längs cirkeln mot portvinkeln
         const nextA = a + Math.sign(diff) * 0.45;
         const laneR = targetWall.r + 0.12;
         steerTo(Math.cos(nextA) * laneR, Math.sin(nextA) * laneR);
@@ -162,13 +163,21 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 2) Jul-OS -> Instagram interaktivt live-flöde
-await test('Jul-OS -> Instagram: interaktiva chatt-svar -> avslöjad ande -> vinst, fel svar & Nisse', async () => {
-  const fs = await import('node:fs');
+// ---------------------------------------------------------------- 2) Jul-OS -> Instagram kluriga julgåtor (<=3 meddelanden)
+await test('Jul-OS -> Instagram: kluriga julgåtor (inga nyckelord), max 3 chattmeddelanden, fel svar & vinst', async () => {
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
   for (const sel of ['.os.zoom-in', '.app.fullbody .app-head', '.ig-live', '.ig-send', '.ig-chat', '.ig-hearts', '.ig-fx']) {
     const line = css.split('\n').find((l) => l.includes(sel) && l.includes('{'));
     assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
+  }
+
+  const { IG_ROUNDS } = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
+  // Verifiera att ledtrådarna inte upprepar svarsknappens nyckelord bokstavligen
+  for (const [idx, rd] of IG_ROUNDS.entries()) {
+    const text = `${rd.spiritChat[1]} ${rd.clueChat[1]}`.toLowerCase();
+    for (const kw of ['granen', 'spisen', 'fönstret', 'fåtöljkudden']) {
+      assert(!text.includes(kw), `Runda ${idx + 1} ledtråd får inte innehålla "${kw}"`);
+    }
   }
 
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
@@ -181,10 +190,11 @@ await test('Jul-OS -> Instagram: interaktiva chatt-svar -> avslöjad ande -> vin
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.ig-stage'), 'Instagram monterad via Jul-OS ikon-klick');
 
-  // Spela igenom alla 3 interaktiva rundor: tryck på rätt svarsknapp -> skjut avslöjad ande
   let guard = 0;
   while (stage.querySelector('.ig-stage') && guard++ < 40) {
     pump(1);
+    const chatCount = stage.querySelectorAll('.ig-chat div').length;
+    assert(chatCount <= 3, `max 3 chattmeddelanden visas (hade ${chatCount})`);
     const correctReply = stage.querySelector('.ig-reply[data-correct="1"]');
     if (correctReply && !correctReply.closest('.ig-replies')?.hidden) {
       click(correctReply);
@@ -201,19 +211,17 @@ await test('Jul-OS -> Instagram: interaktiva chatt-svar -> avslöjad ande -> vin
   os.destroy();
   stage.innerHTML = '';
 
-  // Detaljtest av fel svar (+12 % utan frys), rätt svar -> avslöjad ande -> vinst
   const h = await open('instagram');
   const { app } = h;
   assert(app.getState().phase === 'CLUE' && app.getState().round === 0, 'startar i CLUE-fas runda 0');
   const replies = app.el.querySelectorAll('.ig-reply');
-  assert(replies.length === 3, '3 snabbsvarsknappar visas ovanför chatten');
+  assert(replies.length === 3, '3 snabbsvarsknappar visas i ig-dock');
   const wrongBtn = app.el.querySelector('.ig-reply[data-correct="0"]');
   click(wrongBtn);
   pump(2);
   assert(app.getState().pen === 12 && app.getState().phase === 'CLUE', 'fel svar ger +12 % utan frys');
-  assert(app.getState().chat.some(([, m]) => /fel|tips|ledtråd/i.test(m)), 'chatten kommenterar lekfullt på fel svar');
+  assert(app.getState().chat.length <= 3, 'chatten visar max 3 senaste meddelanden');
 
-  // Rätt svar avslöjar anden -> skjut till vinst
   let steps = 0;
   while (app.getState().status === 'play' && steps++ < 30) {
     pump(1);
@@ -234,17 +242,32 @@ await test('Jul-OS -> Instagram: interaktiva chatt-svar -> avslöjad ande -> vin
   assert(!finished, 'os inte klar i förtid');
 });
 
-// ---------------------------------------------------------------- 3) Candy Crush 6 frysta isrutor
-await test('Candy Crush: 6×6-bräde med 6 frysta isrutor (14 drag), isbrytning, Nisse-hjälp, vinst & omstart', async () => {
+// ---------------------------------------------------------------- 3) Candy Crush 4 fasta oflyttbara 2x2 isblock
+await test('Candy Crush: 4 fasta 2×2-isblock (15 drag), 0-drags spärr vid flyttförsök, Nisse-hjälp, vinst & omstart', async () => {
   const h = await open('candycrush');
   const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/candy-engine.js')).href);
   const cells = h.app.el.querySelectorAll('.cc-tile');
   assert(cells.length === 36, '36 brickor (6x6)');
-  assert(h.app.getState().hp === 6 && h.app.getState().moves === 14, '6 frysta isrutor och 14 drag vid start');
-  assert(h.app.el.querySelectorAll('.cc-tile.cc-ice-2').length === 6, '6 rutor har klass cc-ice-2 vid start');
-  assert(h.app.el.querySelector('.cc-ice-prison'), 'instängd ande bakom 2x3-iszonen');
+  assert(h.app.getState().hp === 4 && h.app.getState().moves === 15, '4 fasta isblock och 15 drag vid start');
+  assert(h.app.el.querySelectorAll('.cc-tile.cc-ice-block').length === 4, '4 rutor har klass cc-ice-block');
+  assert(h.app.el.querySelectorAll('.cc-tile.cc-ice-2').length === 4, '4 rutor har klass cc-ice-2 vid start');
+  assert(h.app.el.querySelector('.cc-ice-prison'), 'instängd ande bakom 2x2-iszonen');
 
-  // Giltigt drag + Nisse-hjälp (+4 drag + smälter 1 lager på kvarvarande isrutor)
+  // Försök greppa/dra ett isblock (ruta 14) -> nekas direkt med 0 förbrukade drag!
+  click(cells[14], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 3 });
+  click(cells[14], 'pointermove', { clientX: 130, clientY: 100, pointerId: 3 });
+  click(cells[14], 'pointerup', { clientX: 130, clientY: 100, pointerId: 3 });
+  pump(2);
+  assert(h.app.getState().moves === 15 && h.app.getState().busy === false, 'dra isblock förbrukar 0 drag');
+
+  // Försök dra en vanlig godisbit (ruta 8) rakt in i isblock (ruta 14, nedåt) -> nekas med 0 förbrukade drag!
+  click(cells[8], 'pointerdown', { clientX: 100, clientY: 100, pointerId: 4 });
+  click(cells[8], 'pointermove', { clientX: 100, clientY: 130, pointerId: 4 });
+  click(cells[8], 'pointerup', { clientX: 100, clientY: 130, pointerId: 4 });
+  pump(2);
+  assert(h.app.getState().moves === 15 && h.app.getState().busy === false, 'dra godis in i isblock förbrukar 0 drag');
+
+  // Giltigt drag + Nisse-hjälp (+4 drag + smälter 1 lager på kvarvarande isblock)
   const mv0 = eng.bestMove(h.app.getState().grid, h.app.getState().ice);
   assert(mv0, 'giltigt drag finns');
   const [a0, b0] = mv0;
@@ -254,23 +277,22 @@ await test('Candy Crush: 6×6-bräde med 6 frysta isrutor (14 drag), isbrytning,
   click(cells[a0], 'pointerup', { clientX: 100 + dc0 * 30, clientY: 100 + dr0 * 30, pointerId: 2 });
   await new Promise((r) => setTimeout(r, 950));
   pump(2);
-  assert(h.app.getState().moves === 13 && h.app.getState().busy === false, 'giltigt svep förbrukar 1 drag och släpper busy');
+  assert(h.app.getState().moves === 14 && h.app.getState().busy === false, 'giltigt svep förbrukar 1 drag och släpper busy');
 
-  // Nisse-hjälp smälter 1 lager och ger +4 drag -> andra Nisse smälter sista lagret -> vinst!
   h.app.dispatch({ type: 'nisse' });
   pump(2);
-  assert(h.app.getState().moves === 17 && h.app.getState().help === true, 'Nisse gav +4 drag');
+  assert(h.app.getState().moves === 18 && h.app.getState().help === true, 'Nisse gav +4 drag');
   h.app.dispatch({ type: 'nisse' });
   pump(2);
-  assert(h.app.getState().status === 'win' && h.app.getState().hp === 0, 'vinst när alla 6 isrutor når ice === 0');
+  assert(h.app.getState().status === 'win' && h.app.getState().hp === 0, 'vinst när alla 4 isblock når ice === 0');
   await settle();
   assert(h.wins() >= 1, 'onAppWin anropad');
   finish(h);
 
   // Förlust vid moves === 0 && hp > 0 + ren omstart
   const l = await open('candycrush');
-  for (let i = 0; i < 14; i++) {
-    const g0 = eng.ensurePlayable(l.app.getState().grid).grid;
+  for (let i = 0; i < 15; i++) {
+    const g0 = eng.ensurePlayable(l.app.getState().grid, Math.random, 2, l.app.getState().ice).grid;
     if (g0 !== l.app.getState().grid) l.app.dispatch({ type: 'shuffled', grid: g0 });
     const mv = eng.bestMove(l.app.getState().grid, l.app.getState().ice);
     l.app.dispatch({ type: 'beginSwap', a: mv[0], b: mv[1] });
@@ -280,7 +302,7 @@ await test('Candy Crush: 6×6-bräde med 6 frysta isrutor (14 drag), isbrytning,
   assert(l.app.getState().status === 'lose' && l.app.getState().moves === 0 && l.app.getState().hp > 0, 'förlust vid moves === 0 && hp > 0');
   click(l.app.el.querySelector('.overlay button'));
   pump(2);
-  assert(l.app.getState().status === 'play' && l.app.getState().hp === 6 && l.app.getState().moves === 14, 'ren omstart återställer 6 isrutor & 14 drag');
+  assert(l.app.getState().status === 'play' && l.app.getState().hp === 4 && l.app.getState().moves === 15, 'ren omstart återställer 4 isblock & 15 drag');
   finish(l);
 });
 
@@ -303,25 +325,21 @@ await test('Inställningar: 3 låsbara delmål, spökhand (utan reset), Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 5) Swish 3D-kassaskåp
-await test('Swish: 3D-kassaskåp, 2-lagers kugghjul, live koppling, låspinne, drag, vinst & AudioDirector', async () => {
+// ---------------------------------------------------------------- 5) Swish 1-lagers 3D-kassaskåp
+await test('Swish: 1-lagers 3D-kassaskåp ([2, 4, 3]), live koppling, låspinne, drag, vinst & AudioDirector', async () => {
   const h = await open('swish');
   const { app } = h;
   const eng = await import(pathToFileURL(path.join(ROOT, 'jul/apps/swish-engine.js')).href);
   assert(app.el.querySelector('.sw-vault-3d') && app.el.querySelector('.sw-vault-canvas'), '3D-kassaskåpsklasser monterade');
   assert(app.el.querySelector('.sw-coupling')?.textContent.includes('Aktiv:'), 'live kopplingsindikator visas');
+  const hintTxt = app.el.querySelector('.sw-hint')?.textContent || '';
+  assert(hintTxt.includes('Knäck Swish-kassaskåpet'), 'ny tydlig topptext utan Lager 1/2');
+  assert(!/Lager\s*[12]\/2/i.test(hintTxt), 'ingen Lager 1/2 eller 2/2 text kvar');
+  assert.deepStrictEqual?.(app.getState().rings, [2, 4, 3]);
+  assert(JSON.stringify(app.getState().rings) === '[2,4,3]', 'startar direkt på [2, 4, 3]');
 
   let guard = 0;
-  while (app.getState().layer === 0 && !app.getState().zooming && guard++ < 15) {
-    const opt = eng.nextOptimalStep(app.getState());
-    app.dispatch({ type: 'turn', ring: opt.ring, dir: opt.dir });
-    pump(2);
-  }
-  assert(app.getState().zooming, 'Lager 1 löst -> 3D-zoom till Lager 2');
-  pump(70);
-  assert(app.getState().layer === 1 && !app.getState().zooming, 'Lager 2 aktivt efter zoom');
-
-  while (app.getState().rings[0] !== 0 && guard++ < 30) {
+  while (app.getState().rings[0] !== 0 && guard++ < 12) {
     app.dispatch({ type: 'turn', ring: 0, dir: -1 });
     pump(1);
   }
@@ -329,12 +347,12 @@ await test('Swish: 3D-kassaskåp, 2-lagers kugghjul, live koppling, låspinne, d
   pump(4);
   assert(app.getState().pinnedRing === 0 && app.getState().selectedRing !== 0, 'låspinne låst + smart auto-val');
 
-  while (app.getState().phase === 'safe' && guard++ < 40) {
+  while (app.getState().phase === 'safe' && guard++ < 30) {
     const opt = eng.nextOptimalStep(app.getState());
     app.dispatch({ type: 'turn', ring: opt.ring, dir: opt.dir });
     pump(1);
   }
-  assert(app.getState().phase === 'slide' && app.getState().layer === 2, 'båda lagren öppnade');
+  assert(app.getState().phase === 'slide', 'valvet öppet -> direkt till Swish-dragning');
 
   const knob = app.el.querySelector('.sl-knob');
   click(knob, 'pointerdown', { clientX: 10, pointerId: 1 });
@@ -345,7 +363,7 @@ await test('Swish: 3D-kassaskåp, 2-lagers kugghjul, live koppling, låspinne, d
   assert(h.wins() === 1, 'onAppWin anropad');
   finish(h);
 
-  // AudioDirector API-kontroll (inkl. nya ORDER #012-effekter)
+  // AudioDirector API-kontroll (orörd)
   const audioMod = await import(pathToFileURL(path.join(ROOT, 'jul/audio.js')).href);
   const ad = new audioMod.AudioDirector('xmas-calm.mp3');
   assert(typeof ad.playSpiritVoice === 'function', 'AudioDirector.playSpiritVoice finns');
@@ -359,5 +377,5 @@ await test('Swish: 3D-kassaskåp, 2-lagers kugghjul, live koppling, låspinne, d
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);
 if (failed.length || errors.length) process.exit(1);
-console.log('✔ Alla 5 appar + Spirit3D-fallback: 0 undantag.');
+console.log('✔ Alla 5 appar + Pixar-ande: 0 undantag.');
 process.exit(0);
