@@ -1,12 +1,11 @@
-/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 5 apparna + utbrytning ur Swish in i Spotify. */
+/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 3 för-apparna (Spotify -> Candy Crush -> Inställningar) + Swish samt utbrytning ur Swish in i Spotify. */
 import { el, assetUrl } from '../util.js';
 import { createSpiritActor } from '../spirit.js';
 
-const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
+const ICON_FILE = { spotify: 'icon-spotify.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
 const ICONS = Object.fromEntries(Object.entries(ICON_FILE).map(([k, f]) => [k, `<img class="app-ico" src="${assetUrl(f)}" alt="" draggable="false">`]));
 const APPS = [
   ['spotify', 'Spotify', 'Hihi! Jag stal din spellista — kolla Spotify! 🎵'],
-  ['instagram', 'Instagram', 'Jag går LIVE på Instagram! 📸'],
   ['candycrush', 'Candy Crush', 'Jag gömmer mig bakom godis! 🍬'],
   ['settings', 'Inställningar', 'Jag fixar dina inställningar… 😈'],
   ['swish', 'Swish', 'Sista chansen — Swish-kassaskåpet! 💚'],
@@ -60,7 +59,7 @@ export function mountOS(ctx, { onFinished, startIdx = 0, fromBreach = false }) {
 
   function playBreachIntro() {
     refresh();
-    const swishBtn = btns[4];
+    const swishBtn = btns[APPS.length - 1];
     const spotifyBtn = btns[0];
     const padlockEl = swishBtn?.querySelector('.padlock');
     const banner = root.querySelector('.os-banner');

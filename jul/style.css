@@ -146,7 +146,7 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .cw-time{font-size:48px;font-weight:200;line-height:1}
 .cw-god{font-size:17px;font-weight:800;letter-spacing:.3em;color:var(--gold);text-shadow:0 0 12px #ffb53c}
 .os-banner{position:absolute;top:calc(var(--sat) + 150px);left:16px;right:16px;padding:10px 14px;font-size:14px;font-weight:600;text-align:center;background:#1a0f0f88;pointer-events:none}
-.os .grid{top:34%}
+.os .grid{top:35%;grid-template-columns:repeat(2,minmax(0,118px));justify-content:center;gap:28px 32px}
 .dock{position:absolute;left:16px;right:16px;bottom:calc(var(--sab) + 12px);height:78px;border-radius:28px;pointer-events:none}
 .os .push,.os .badge{pointer-events:none}
 .icon .app-ico{width:64px;height:64px;border-radius:16px;object-fit:contain;filter:drop-shadow(0 6px 10px #0008);pointer-events:none}
