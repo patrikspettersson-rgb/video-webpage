@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 19:12 CET
+- **Senast uppdaterad:** 2026-12-23 21:38 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `a7cd023` — ORDER #016: 2 Narnia-lyktor (GLÄDJE & LYCKA) + Instagram SVG-konturer & kunskapsfrågor
+- **Senaste commit:** `51b227e` — ORDER #017: Ta bort Instagram ur Jul-OS (3-apparskedja: Spotify -> Candy -> Settings -> Swish)
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #016 (2 Narnia-lyktor GLÄDJE & LYCKA + Instagram SVG-konturer & kunskapsfrågor — a7cd023)
+- **Senaste hanterade order:** ORDER #017 (Ta bort Instagram ur Jul-OS: 3-apparskedja Spotify -> Candy -> Settings -> Swish — 51b227e)
 
 ## Fas-checklista (enligt SPEC.md)
 
