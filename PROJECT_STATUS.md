@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 18:18 CET
+- **Senast uppdaterad:** 2026-12-23 18:49 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `c10d2bc` — ORDER #014: Lycka/Livslust/Leenden, stabil AR-radar + smyg, gyro-sänkning -> Swish-utbrytning & tydlig Pixie-röst
+- **Senaste commit:** `b2fc60d` — ORDER #015: AR-fångstbalans låst i bild, Instagram 4 bild-hotspots & musikaliska effekter
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #014 (Lycka/Livslust/Leenden, stabil AR-radar + smygmekanik, gyro-sänkning -> Swish-utbrytning & tydlig Pixie-röst i audio + Instagram — c10d2bc)
+- **Senaste hanterade order:** ORDER #015 (AR-fångstbalans låst i bild, Instagram 4 bild-hotspots & musikaliska effekter — b2fc60d)
 
 ## Fas-checklista (enligt SPEC.md)
 
