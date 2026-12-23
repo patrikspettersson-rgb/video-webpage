@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-22 23:32 CET
+- **Senast uppdaterad:** 2026-12-23 08:52 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** ORDER #010 — 2-lagers djupzoomande Swish-kassaskåp med kuggkoppling & låspinne
+- **Senaste commit:** `3cb5d32` — ORDER #011 — Levande Swish-ande (4 alpha-poser + Pixie-röst), 3-minutersmusik, 3-delmåls Inställningar, Candy-fysik & följsamt Kassaskåp
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
-- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #010 implementerad och verifierad (`node --check`, `verify-swish.mjs`, `verify-candy.mjs`, `verify-apps.mjs` 5/5 OK).
+- **Aktuell fas (SPEC.md):** **Fas 2 (Julkortet i `/jul/`):** ORDER #011 implementerad och verifierad (`node --check`, `verify-candy.mjs`, `verify-swish.mjs`, `verify-apps.mjs` 5/5 OK).
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/jul/?to=simon
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #010 (2-lagers Swish-kassaskåp: inåt-kuggkoppling i Lager 1, sluten cirkel + flyttbar mässings-låspinne i Lager 2, fingerdrag + knappkontroller, bevarad elastisk Swish-final)
+- **Senaste hanterade order:** ORDER #011 (Levande Swish-ande i `jul/spirit.js` + Pixie-röst + pusselmix i `jul/audio.js`, 3-minutersspår, 3-delmåls Inställningar, Candy Crush-fysik/specialgodis, följsamt Swish-kassaskåp)
 
 ## Fas-checklista (enligt SPEC.md)
 
