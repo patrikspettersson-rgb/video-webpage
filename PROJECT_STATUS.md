@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-24 06:13 CET
+- **Senast uppdaterad:** 2026-12-24 07:24 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `HEAD` — ORDER #019: Distinkt sabotagehand & tydlig bortknäppning i Inställningar (Delmål 2/3)
+- **Senaste commit:** `6e489d8` — ORDER #020: Ny Instagram-app (Harry Potter-frågesport) & 4-apparskedja i Jul-OS
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #019 (Distinkt sabotagehand & tydlig bortknäppning i Inställningar)
+- **Senaste hanterade order:** ORDER #020 (Ny Instagram-app: Grafisk Harry Potter-frågesport i Insta-flöde)
 
 ## Fas-checklista (enligt SPEC.md)
 
