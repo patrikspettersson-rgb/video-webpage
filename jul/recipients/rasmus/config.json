@@ -1,0 +1,28 @@
+{
+  "name": "Rasmus",
+  "doorGreeting": "God Jul Rasmus",
+  "forestIntro": "Gå längs stigen och tänd julens magi vid lyktan.",
+  "giftHeadline": "En julklapp till Rasmus",
+  "giftSubtext": "Något glittrar i snön… Ta emot din jul-Swish!",
+  "winHeadline": "Fångad! God Jul Rasmus!",
+  "winMessage": "Din jul-Swish är på väg — kolla din riktiga Swish-app. God Jul, Rasmus!",
+  "webhookUrl": "",
+  "lamps": [
+    {
+      "title": "Lykta 1 — God Jul",
+      "themeWord": "GOD JUL",
+      "text": "En varm julhälsning från hela världen till dig, Rasmus!",
+      "photos": [],
+      "greetings": [
+        { "text": "God Jul", "lang": "Svenska" },
+        { "text": "Merry Christmas", "lang": "Engelska" },
+        { "text": "Joyeux Noël", "lang": "Franska" },
+        { "text": "Frohe Weihnachten", "lang": "Tyska" },
+        { "text": "Feliz Navidad", "lang": "Spanska" },
+        { "text": "Buon Natale", "lang": "Italienska" },
+        { "text": "Hyvää Joulua", "lang": "Finska" },
+        { "text": "Gleðileg Jól", "lang": "Isländska" }
+      ]
+    }
+  ]
+}

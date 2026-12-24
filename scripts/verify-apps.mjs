@@ -172,8 +172,9 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 2) Jul-OS 4-apparskedja: spotify -> instagram -> candycrush -> settings -> upplåst swish
-await test('Jul-OS: 5-ikonslayout & 4-apparskedja (Spotify -> Instagram -> Candy -> Settings -> Swish)', async () => {
+// ---------------------------------------------------------------- 2) Jul-OS 3-apparskedja: spotify -> instagram -> candycrush -> upplåst swish
+await test('Jul-OS: 4-ikonslayout (2x2) & 3-apparskedja (Spotify -> Instagram -> Candy -> Swish)', async () => {
+  assert(!fs.existsSync(path.join(ROOT, 'jul/apps/settings.js')), 'jul/apps/settings.js måste vara borttagen');
   assert(fs.existsSync(path.join(ROOT, 'jul/apps/instagram.js')), 'jul/apps/instagram.js måste finnas');
 
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
@@ -183,20 +184,20 @@ await test('Jul-OS: 5-ikonslayout & 4-apparskedja (Spotify -> Instagram -> Candy
   }
   const gridLine = css.split('\n').find((l) => l.includes('.os .grid') && l.includes('{'));
   assert(gridLine && gridLine.includes('repeat(2'), 'Jul-OS .grid har 2-kolumnslayout');
-  assert(css.includes('.os .grid .icon:last-child'), 'Swish-ikonen centreras snyggt under 2x2-förapparna');
+  assert(!css.includes('.os .grid .icon:last-child'), 'symmetrisk 2x2-grid utan last-child-centrering');
 
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
   const stage = document.getElementById('stage');
 
-  // Steg 0: Spotify upplåst, Instagram/Candy/Settings/Swish låsta
+  // Steg 0: Spotify upplåst, Instagram/Candy/Swish låsta
   let finished = false;
   let os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 0, fromBreach: true });
   let icons = stage.querySelectorAll('.os .icon');
-  assert(icons.length === 5, 'exakt 5 ikoner på Jul-OS (4 för-appar + Swish)');
-  assert([...icons].map((b) => b.querySelector('span')?.textContent).join(',') === 'Spotify,Instagram,Candy Crush,Inställningar,Swish', 'korrekt appordning');
-  assert(!icons[0].classList.contains('locked') && icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'bara Spotify upplåst vid start');
+  assert(icons.length === 4, 'exakt 4 ikoner på Jul-OS (3 för-appar + Swish)');
+  assert([...icons].map((b) => b.querySelector('span')?.textContent).join(',') === 'Spotify,Instagram,Candy Crush,Swish', 'korrekt appordning');
+  assert(!icons[0].classList.contains('locked') && icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'bara Spotify upplåst vid start');
   await new Promise((r) => setTimeout(r, 380));
-  assert(!icons[4].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås slår igen efter utbrytning');
+  assert(!icons[3].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås slår igen efter utbrytning');
   click(icons[0]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.app'), 'Spotify öppnas från Jul-OS');
@@ -206,7 +207,7 @@ await test('Jul-OS: 5-ikonslayout & 4-apparskedja (Spotify -> Instagram -> Candy
   // Steg 1: Instagram upplåst efter Spotify
   os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 1 });
   icons = stage.querySelectorAll('.os .icon');
-  assert(!icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Instagram upplåst, Candy/Settings/Swish låsta');
+  assert(!icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'Instagram upplåst, Candy/Swish låsta');
   click(icons[1]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.ig-app'), 'Instagram öppnas från Jul-OS');
@@ -216,30 +217,21 @@ await test('Jul-OS: 5-ikonslayout & 4-apparskedja (Spotify -> Instagram -> Candy
   // Steg 2: Candy Crush upplåst efter Instagram
   os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 2 });
   icons = stage.querySelectorAll('.os .icon');
-  assert(!icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Candy Crush upplåst, Settings & Swish låsta');
+  assert(!icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'Candy Crush upplåst och Swish låst');
   click(icons[2]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.cc-tile'), 'Candy Crush öppnas från Jul-OS');
   os.destroy();
   stage.innerHTML = '';
 
-  // Steg 3 -> 4: Inställningar -> vinst -> Swish låses upp & öppnas
+  // Steg 3: Efter 3/3 appar klara -> Swish upplåst & öppnas
   os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 3 });
   icons = stage.querySelectorAll('.os .icon');
-  assert(!icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Inställningar upplåst och Swish låst');
-  click(icons[3]);
-  await new Promise((r) => setTimeout(r, 60));
-  const rows = stage.querySelectorAll('.sw-row');
-  assert(rows.length === 5, 'Inställningar öppnas från Jul-OS');
-  click(rows[0]); pump(2);
-  click(rows[1]); pump(2);
-  click(stage.querySelector('.hand-wrap'), 'pointerdown'); pump(2);
-  click(rows[3]); pump(2);
-  await settle();
-  assert(!icons[4].classList.contains('locked'), 'Swish upplåst efter Inställningar-vinst');
-  assert(icons[4].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås borta efter 4/4 för-appar');
+  assert(!icons[3].classList.contains('locked'), 'Swish upplåst efter 3/3 appar');
+  assert(icons[3].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås borta efter 3/3 för-appar');
+  assert(stage.querySelector('.os-banner')?.textContent.includes('3/3 appar klara'), 'banner visar 3/3 appar klara');
   assert(!finished, 'os inte klar innan Swish klarats');
-  click(icons[4]);
+  click(icons[3]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.sw-vault-3d'), 'Swish-kassaskåpet öppnas från Jul-OS');
   os.destroy();
@@ -389,57 +381,24 @@ await test('Candy Crush: 4 fasta 2×2-isblock (15 drag), 0-drags spärr vid flyt
   finish(l);
 });
 
-// ---------------------------------------------------------------- 4) Inställningar (3 delmål & distinkt sabotagehand)
-await test('Inställningar: 3 låsbara delmål, spökhand (Bluetooth+Wi-Fi, 3,5s timeout-återtåg, tryck & högersvep), Nisse-hjälp & ande', async () => {
-  const h = await open('settings');
-  const rows = h.app.el.querySelectorAll('.sw-row');
-  assert(rows.length === 5 && h.app.el.querySelector('.tog.lever'), '5 mässingsreglage');
-  assert(h.app.el.querySelector('.spirit-actor')?.style.pointerEvents === 'none', 'ande har pointer-events: none');
-  click(rows[0]); pump(2);
-  assert(h.app.getState().locked[0] === true && h.app.getState().milestone === 1, 'Delmål 1/3 låst');
-
-  // (a) Handen syns INTE när bara Wi-Fi är PÅ (Bluetooth AV)
-  click(rows[2]); pump(2);
-  assert(h.app.getState().sw[1] === 0 && h.app.getState().sw[2] === 1 && h.app.getState().hand === null, 'handen triggar inte utan Bluetooth');
-  assert(h.app.el.querySelector('.hand-wrap').hidden === true, 'hand-wrap dold när bara Wi-Fi är PÅ');
-  click(rows[2]); pump(2); // återställ Wi-Fi AV
-
-  // (a) Handen syns när både Bluetooth + Wi-Fi är PÅ
-  click(rows[1]); pump(2);
-  assert(h.app.getState().sw[1] === 1 && h.app.getState().sw[2] === 1 && h.app.getState().hand !== null, 'spökhanden smyger in när Bluetooth+Wi-Fi slås på');
-  assert(h.app.el.querySelector('.hand-wrap').hidden === false && rows[2].classList.contains('is-hand-alarm'), 'hand synlig & Wi-Fi larmar');
-
-  // (b) Timeout (3,5 s) slår av Wi-Fi och döljer handen direkt
-  for (let i = 0; i < 40; i++) { h.app.dispatch({ type: 'tick', dt: 0.1 }); }
-  pump(2);
-  assert(h.app.getState().sw[2] === 0 && h.app.getState().hand === null, 'timeout slår av Wi-Fi och drar tillbaka handen');
-  assert(h.app.el.querySelector('.hand-wrap').hidden === true, 'handen dold omedelbart vid timeout');
-  assert(h.app.el.querySelector('.st-hint').textContent.includes('Handen slog av Wi-Fi'), 'kort statusrad efter missad reaktion');
-
-  // (c) Tryck (pointerdown) knäpper bort handen & låser Delmål 2/3
-  click(rows[2]); pump(2);
-  assert(h.app.getState().hand !== null, 'spökhanden återkommer när Wi-Fi slås på igen');
-  click(h.app.el.querySelector('.hand-wrap'), 'pointerdown'); pump(2);
-  assert(h.app.getState().handSwatted === true && h.app.getState().locked[1] && h.app.getState().locked[2] && h.app.getState().milestone === 2, 'tryck knäpper bort handen & låser Delmål 2/3');
-  assert(h.app.el.querySelector('.hand-hit-pop')?.textContent.includes('AJ!'), 'AJ!-pop visas vid träff');
-
-  // (c2) Högersvep (dx >= 28 px) knäpper också bort handen
-  const h2 = await open('settings');
-  const rows2 = h2.app.el.querySelectorAll('.sw-row');
-  click(rows2[0]); pump(2);
-  click(rows2[1]); pump(2);
-  const hand2 = h2.app.el.querySelector('.hand-wrap');
-  click(hand2, 'pointerdown', { clientX: 100 });
-  click(hand2, 'pointermove', { clientX: 132 });
-  pump(2);
-  assert(h2.app.getState().handSwatted === true && h2.app.getState().milestone === 2, 'högersvep (dx >= 28) knäpper bort handen & låser Delmål 2/3');
-  finish(h2);
-
-  click(rows[3]); pump(2);
-  assert(h.app.getState().status === 'win', 'Delmål 3/3 låser Julfriden -> vinst');
-  await settle();
-  assert(h.wins() === 1, 'onAppWin anropad');
-  finish(h);
+// ---------------------------------------------------------------- 4) Mottagare & Narnia-hälsningar (simon, mathilda, rasmus, hannes, alvin)
+await test('Mottagare: simon/mathilda (2 lyktor, foton) + rasmus/hannes/alvin (1 lykta, 8 flerspråkiga hälsningar) & 0 settings-referenser', async () => {
+  const mainJs = fs.readFileSync(path.join(ROOT, 'jul/main.js'), 'utf8');
+  assert(mainJs.includes('toLowerCase()'), 'skiftlägesokänslig ?to=-routing i jul/main.js');
+  for (const slug of ['simon', 'mathilda', 'rasmus', 'hannes', 'alvin']) {
+    assert(mainJs.includes(`'${slug}'`), `${slug} finns i RECIPIENTS`);
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'jul/recipients', slug, 'config.json'), 'utf8'));
+    assert(cfg.name && cfg.doorGreeting && cfg.giftHeadline && cfg.winHeadline, `${slug}: toppnivåfält finns`);
+    if (slug === 'simon' || slug === 'mathilda') {
+      assert(cfg.lamps.length === 2 && cfg.lamps.every((l) => l.photos?.length > 0), `${slug}: 2 fotolyktor orörda`);
+    } else {
+      assert(cfg.lamps.length === 1, `${slug}: exakt 1 lykta`);
+      assert(cfg.lamps[0].themeWord === 'GOD JUL', `${slug}: themeWord === GOD JUL`);
+      assert(Array.isArray(cfg.lamps[0].photos) && cfg.lamps[0].photos.length === 0, `${slug}: photos.length === 0`);
+      assert(Array.isArray(cfg.lamps[0].greetings) && cfg.lamps[0].greetings.length === 8, `${slug}: 8 flerspråkiga hälsningar`);
+      assert(cfg.lamps[0].greetings.every((g) => g.text && g.lang), `${slug}: alla hälsningar har text + lang`);
+    }
+  }
 });
 
 // ---------------------------------------------------------------- 5) Swish 1-lagers 3D-kassaskåp
@@ -719,5 +678,5 @@ await test('AR person-träff: computeVideoCoverCrop, hitTestPersonBox, frys/zoom
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);
 if (failed.length || errors.length) process.exit(1);
-console.log('✔ Alla 5 Jul-OS-appar (4 för-appar + Swish) + Pixar-ande + Audio + AR: 0 undantag.');
+console.log('✔ Alla 4 Jul-OS-appar (3 för-appar + Swish) + Mottagare + Pixar-ande + Audio + AR: 0 undantag.');
 process.exit(0);

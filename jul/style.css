@@ -147,7 +147,6 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .cw-god{font-size:17px;font-weight:800;letter-spacing:.3em;color:var(--gold);text-shadow:0 0 12px #ffb53c}
 .os-banner{position:absolute;top:calc(var(--sat) + 150px);left:16px;right:16px;padding:10px 14px;font-size:14px;font-weight:600;text-align:center;background:#1a0f0f88;pointer-events:none}
 .os .grid{top:33%;grid-template-columns:repeat(2,minmax(0,118px));justify-content:center;gap:20px 28px}
-.os .grid .icon:last-child{grid-column:1 / -1;justify-self:center}
 .dock{position:absolute;left:16px;right:16px;bottom:calc(var(--sab) + 12px);height:78px;border-radius:28px;pointer-events:none}
 .os .push,.os .badge{pointer-events:none}
 .icon .app-ico{width:64px;height:64px;border-radius:16px;object-fit:contain;filter:drop-shadow(0 6px 10px #0008);pointer-events:none}
@@ -517,3 +516,9 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 
 .spirit-peek-ig{right:14px;top:calc(var(--sat) + 56px);z-index:26}
 .spirit-peek-ig .spirit-bubble{left:auto;right:0;bottom:auto;top:calc(100% + 4px);max-width:74vw}
+
+/* ===== ORDER #021: Narnia 3D-snurrande julhälsningar på olika språk ===== */
+.mem-greeting-wrap{width:min(48vw,195px);aspect-ratio:auto}
+.narnia-greeting-card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:12px 14px;border-radius:18px;background:radial-gradient(ellipse at 50% 45%,rgba(28,38,76,.84) 0%,rgba(10,16,38,.78) 68%,rgba(6,10,24,.45) 100%);border:1px solid rgba(232,190,104,.55);box-shadow:0 0 28px rgba(255,204,96,.32),0 8px 24px rgba(0,0,0,.65),inset 0 0 18px rgba(255,210,122,.16);backdrop-filter:blur(6px);text-align:center}
+.ng-text{font-family:'Cinzel Decorative','Cinzel','Palatino Linotype',Georgia,serif;font-size:clamp(17px,4.6vw,21px);font-weight:700;line-height:1.18;letter-spacing:.04em;background:linear-gradient(180deg,#fff7d6 0%,#f5ce74 42%,#c98c2b 78%,#ffe8a3 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 8px rgba(0,0,0,.95))}
+.ng-lang{font-family:'Cinzel','Palatino Linotype',Georgia,serif;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,222,148,.82);text-shadow:0 1px 4px #000}

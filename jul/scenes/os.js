@@ -1,14 +1,13 @@
-/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 4 för-apparna (Spotify -> Instagram -> Candy Crush -> Inställningar) + Swish samt utbrytning ur Swish in i Spotify. */
+/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 3 för-apparna (Spotify -> Instagram -> Candy Crush) + Swish samt utbrytning ur Swish in i Spotify. */
 import { el, assetUrl } from '../util.js';
 import { createSpiritActor } from '../spirit.js';
 
-const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
+const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', swish: 'icon-swish.webp' };
 const ICONS = Object.fromEntries(Object.entries(ICON_FILE).map(([k, f]) => [k, `<img class="app-ico" src="${assetUrl(f)}" alt="" draggable="false">`]));
 const APPS = [
   ['spotify', 'Spotify', 'Hihi! Jag stal din spellista — kolla Spotify! 🎵'],
   ['instagram', 'Instagram', 'Dags för Harry Potter-quiz på Instagram! ⚡'],
   ['candycrush', 'Candy Crush', 'Jag gömmer mig bakom godis! 🍬'],
-  ['settings', 'Inställningar', 'Jag fixar dina inställningar… 😈'],
   ['swish', 'Swish', 'Sista chansen — Swish-kassaskåpet! 💚'],
 ];
 

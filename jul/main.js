@@ -9,7 +9,7 @@ import { createSpiritActor, preloadSpiritPoses } from './spirit.js';
 import { mountAR } from './scenes/ar.js';
 import { mountOS } from './scenes/os.js';
 
-const RECIPIENTS = ['simon', 'mathilda'];
+const RECIPIENTS = ['simon', 'mathilda', 'rasmus', 'hannes', 'alvin'];
 const stage = document.getElementById('stage');
 const videoEl = document.getElementById('cam');
 const soundBtn = document.getElementById('soundBtn');
@@ -180,14 +180,27 @@ function sceneForest() {
       memLayer.innerHTML = '';
       audio.sfx('chime', seg.i);
       const photos = lamp.photos || [];
-      memItems = photos.map((ph, j) => {
-        const wrap = el('div', 'mem-orbit-wrap', `<div class="mem-glow"></div>${ph ? `<img class="mem-img" src="${base}${ph.src}" alt="" draggable="false">` : ''}`);
-        wrap.style.opacity = '0';
-        memLayer.appendChild(wrap);
-        // Sida som fotot swishar förbi kameran på (växlar vänster/höger för äkta 3D-förbifärd)
-        const exitDir = j % 2 === 0 ? -1 : 1;
-        return { wrap, j, puffed: false, swishPuffed: false, exitDir, lastX: 0, lastY: 0, lastSc: 1 };
-      });
+      const greetings = !photos.length ? (lamp.greetings || []) : [];
+      if (photos.length) {
+        memItems = photos.map((ph, j) => {
+          const wrap = el('div', 'mem-orbit-wrap', `<div class="mem-glow"></div>${ph ? `<img class="mem-img" src="${base}${ph.src}" alt="" draggable="false">` : ''}`);
+          wrap.style.opacity = '0';
+          memLayer.appendChild(wrap);
+          // Sida som fotot swishar förbi kameran på (växlar vänster/höger för äkta 3D-förbifärd)
+          const exitDir = j % 2 === 0 ? -1 : 1;
+          return { wrap, j, stagger: STAGGER_S, swishStagger: 0.18, puffed: false, swishPuffed: false, exitDir, lastX: 0, lastY: 0, lastSc: 1 };
+        });
+      } else if (greetings.length) {
+        memItems = greetings.map((gr, j) => {
+          const wrap = el('div', 'mem-orbit-wrap mem-greeting-wrap', `<div class="mem-glow"></div><div class="narnia-greeting-card"><div class="ng-text"></div><div class="ng-lang"></div></div>`);
+          wrap.querySelector('.ng-text').textContent = gr.text || '';
+          wrap.querySelector('.ng-lang').textContent = gr.lang ? `✦ ${gr.lang} ✦` : '';
+          wrap.style.opacity = '0';
+          memLayer.appendChild(wrap);
+          const exitDir = j % 2 === 0 ? -1 : 1;
+          return { wrap, j, stagger: 0.12, swishStagger: 0.09, puffed: false, swishPuffed: false, exitDir, lastX: 0, lastY: 0, lastSc: 1 };
+        });
+      }
       if (lamp.themeWord) {
         themeEl.innerHTML = `<div class="f-theme-div" aria-hidden="true"><span>✦</span></div><div class="f-theme-word narnia-title">${lamp.themeWord}</div><div class="f-theme-div" aria-hidden="true"><span>✦</span></div>`;
       }
@@ -231,7 +244,7 @@ function sceneForest() {
 
     const rotProgress = (t / ORBIT_S) * Math.PI * 2 * ORBIT_TURNS;
     for (const item of memItems) {
-      const localT = t - item.j * STAGGER_S;
+      const localT = t - item.j * item.stagger;
       const em = localT > 0 ? ease(localT / EMERGE_S) : 0;
       if (em > 0.35 && !item.puffed) { item.puffed = true; puff(seg.i, 16); }
 
@@ -243,7 +256,7 @@ function sceneForest() {
       const baseSc = 0.08 + (depthScale - 0.08) * em;
 
       // Lugn, organisk kaskad i slutet av orbit: kommer emot kameran i äkta perspektiv & sveper förbi axeln
-      const itemSwishStart = swishStart + item.j * 0.18;
+      const itemSwishStart = swishStart + item.j * item.swishStagger;
       const sw = t > itemSwishStart ? ease((t - itemSwishStart) / SWISH_TOTAL_S) : 0;
       if (sw > 0.08 && !item.swishPuffed) {
         item.swishPuffed = true;
@@ -279,7 +292,7 @@ function sceneForest() {
 
   function posePassMemories() {
     for (const item of memItems) {
-      const elapsedSinceSwish = SWISH_LEAD_S - item.j * 0.18 + t;
+      const elapsedSinceSwish = SWISH_LEAD_S - item.j * item.swishStagger + t;
       const sw = ease(elapsedSinceSwish / SWISH_TOTAL_S);
       const swPersp = Math.pow(sw, 1.15);
       const x = item.lastX + item.exitDir * (innerWidth * 0.92) * sw * sw;
@@ -510,7 +523,8 @@ function sceneFinal() {
 
 // ---------------------------------------------------------------- start
 async function boot() {
-  const to = new URLSearchParams(location.search).get('to');
+  const rawTo = new URLSearchParams(location.search).get('to');
+  const to = rawTo ? rawTo.trim().toLowerCase() : '';
   if (!RECIPIENTS.includes(to)) { chooser(); return; }
   slug = to;
   ['narnia-gate', 'narnia-forest', 'narnia-forest-lamp-left', 'narnia-forest-lamp-right', 'greeting-card', 'swish-spirit'].forEach((n) => img(n + '.webp'));
