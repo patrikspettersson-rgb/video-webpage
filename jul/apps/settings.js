@@ -11,6 +11,9 @@ export const GOAL = [0, 1, 1, 1, 1];
 // Delmål 3 (index 3, 4): Swish-kanal (3) växlar [3, 4]; Julfrid (4) växlar [4]
 export const LINKS = [[0], [1, 2], [2], [3, 4], [4]];
 
+const HAND_DURATION = 3.5;
+const RING_CIRC = 2 * Math.PI * 18;
+
 const MILESTONE_HINTS = [
   'Delmål 1/3 — Öppna signalvägen: slå AV Flygplansläge',
   'Delmål 2/3 — Slå PÅ Bluetooth & Wi-Fi och knäpp bort handen!',
@@ -47,6 +50,8 @@ export function createSettingsState(help = false) {
     help,
     hand: null,
     handSwatted: false,
+    handMissedMsg: false,
+    handSwatFx: false,
     stageClicks: 0,
     clicks: 0,
     spiritEvent: null,
@@ -104,8 +109,11 @@ export function mount(ctx) {
           ctx.audio.sfx('chime', 1);
           s.spiritEvent = { mood: 'shock', react: 'shock', voice: 'hit', text: 'Va?! Mitt Flygplansläge!' };
         } else if (s.milestone === 1) {
-          if (s.sw[2] === 1 && !s.handSwatted && !s.hand) {
-            s.hand = { x: 1.05 };
+          s.handMissedMsg = false;
+          if (s.hand && (s.sw[1] === 0 || s.sw[2] === 0)) {
+            s.hand = null;
+          } else if (s.sw[1] === 1 && s.sw[2] === 1 && !s.handSwatted && !s.hand) {
+            s.hand = { elapsed: 0, duration: HAND_DURATION, x: 0.90 };
             ctx.audio.sfx('warn');
             s.spiritEvent = { mood: 'laugh', react: 'laugh', voice: 'laugh', text: 'Haha, mitt Wi-Fi!' };
           } else if (s.sw[1] === 1 && s.sw[2] === 1 && s.handSwatted) {
@@ -129,8 +137,11 @@ export function mount(ctx) {
       if (a.type === 'swat' && s.hand && s.status === 'play') {
         s.hand = null;
         s.handSwatted = true;
+        s.handMissedMsg = false;
+        s.handSwatFx = true;
         ctx.audio.sfx('snap');
-        s.spiritEvent = { mood: 'shock', react: 'shock', voice: 'hit', text: 'Aj! Släpp handen!' };
+        ctx.audio.playSpiritVoice?.('shock');
+        s.spiritEvent = { mood: 'shock', react: 'shock', voice: false, text: 'AJ! ✋💥 Släpp handen!' };
         if (s.milestone === 1 && s.sw[1] === 1 && s.sw[2] === 1) {
           s.locked[1] = true;
           s.locked[2] = true;
@@ -145,10 +156,13 @@ export function mount(ctx) {
         s.t += a.dt;
         s.flashT = Math.max(0, s.flashT - a.dt);
         if (s.hand) {
-          s.hand.x -= a.dt * (s.help ? 0.16 : 0.28);
-          if (s.hand.x <= 0.68) {
+          s.hand.elapsed += a.dt;
+          const p = Math.min(1, s.hand.elapsed / s.hand.duration);
+          s.hand.x = 0.90 - p * 0.24;
+          if (s.hand.elapsed >= s.hand.duration) {
             s.sw[2] = 0; // slår av Wi-Fi — aldrig Game Over!
             s.hand = null;
+            s.handMissedMsg = true;
             ctx.audio.sfx('snap');
             s.spiritEvent = { mood: 'laugh', react: 'laugh', voice: 'laugh', text: 'Hihi! Wi-Fi av igen!' };
           }
@@ -159,6 +173,13 @@ export function mount(ctx) {
     setup(view, dispatch) {
       V = view;
       ctx.audio.setPuzzleDucking?.(true);
+      let recoilTimer = null;
+      const fxTimers = new Set();
+      const addTimer = (fn, ms) => {
+        const id = setTimeout(() => { fxTimers.delete(id); fn(); }, ms);
+        fxTimers.add(id);
+        return id;
+      };
 
       const topBar = el('div', 'st-topbar', `
         <div class="st-steps">
@@ -192,19 +213,90 @@ export function mount(ctx) {
         return r;
       });
 
-      const hand = el('button', 'hand-wrap', `<img class="hand-img" src="${assetUrl('settings-hand.webp')}" alt="" draggable="false"><span class="hand-pulse">Knäpp bort handen!</span>`);
+      const hand = el('button', 'hand-wrap', `
+        <svg class="hand-ring" viewBox="0 0 44 44" aria-hidden="true">
+          <circle class="hand-ring-bg" cx="22" cy="22" r="18"></circle>
+          <circle class="hand-ring-fg" cx="22" cy="22" r="18"></circle>
+        </svg>
+        <img class="hand-img" src="${assetUrl('settings-hand.webp')}" alt="" draggable="false">
+        <span class="hand-cta">👆 KNÄPP BORT →</span>
+      `);
       hand.type = 'button';
       hand.hidden = true;
-      hand.addEventListener('pointerdown', (e) => { e.stopPropagation(); dispatch({ type: 'swat' }); });
+      let swipeStartX = null;
+      hand.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        swipeStartX = e.clientX ?? 0;
+        dispatch({ type: 'swat' });
+      });
+      hand.addEventListener('pointermove', (e) => {
+        if (swipeStartX === null) return;
+        if ((e.clientX ?? 0) - swipeStartX >= 28) {
+          swipeStartX = null;
+          e.stopPropagation();
+          dispatch({ type: 'swat' });
+        }
+      });
+      hand.addEventListener('pointerup', () => { swipeStartX = null; });
+      hand.addEventListener('pointercancel', () => { swipeStartX = null; });
+      hand.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dispatch({ type: 'swat' });
+      });
       board.appendChild(hand);
       view.hand = hand;
+      view.handRingFg = hand.querySelector('.hand-ring-fg');
+      view.triggerHandSwatFx = () => {
+        if (recoilTimer) clearTimeout(recoilTimer);
+        hand.classList.add('is-swatted');
+        hand.hidden = false;
+        recoilTimer = addTimer(() => {
+          recoilTimer = null;
+          hand.classList.remove('is-swatted');
+          hand.hidden = true;
+        }, 380);
+
+        board.classList.remove('is-shaking');
+        void board.offsetWidth;
+        board.classList.add('is-shaking');
+        addTimer(() => board.classList.remove('is-shaking'), 340);
+
+        const popX = hand.style.left || '72%';
+        const popY = hand.style.top || '50%';
+        const pop = el('div', 'hand-hit-pop', 'AJ! ✋💥');
+        pop.style.left = popX;
+        pop.style.top = popY;
+        board.appendChild(pop);
+        addTimer(() => pop.remove(), 650);
+
+        for (let k = 0; k < 8; k++) {
+          const ang = (Math.PI * 2 * k) / 8;
+          const dist = 28 + (k % 3) * 14;
+          const sp = el('span', 'hand-spark');
+          sp.style.left = popX;
+          sp.style.top = popY;
+          sp.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+          sp.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist)}px`);
+          board.appendChild(sp);
+          addTimer(() => sp.remove(), 450);
+        }
+      };
+      view.clearHandRecoil = () => {
+        if (recoilTimer) {
+          clearTimeout(recoilTimer);
+          recoilTimer = null;
+        }
+        hand.classList.remove('is-swatted');
+      };
 
       spirit = createSpiritActor(view.body, { mood: 'idle', audio: ctx.audio, size: 78, className: 'spirit-peek-settings' });
-      setTimeout(() => {
+      addTimer(() => {
         spirit?.say('Rör inte Flygplansläget!', { mood: 'laugh', voice: 'talk', audio: ctx.audio, duration: 2400 });
       }, 280);
 
       view.cleanup = () => {
+        for (const id of fxTimers) clearTimeout(id);
+        fxTimers.clear();
         ctx.audio.setPuzzleDucking?.(false);
         spirit?.destroy();
         spirit = null;
@@ -230,6 +322,7 @@ export function mount(ctx) {
         const lockedFuture = !enabled && !lockedDone;
         r.classList.toggle('is-done', lockedDone);
         r.classList.toggle('is-future', lockedFuture);
+        r.classList.toggle('is-hand-alarm', i === 2 && Boolean(s.hand));
         r.querySelector('.tog').classList.toggle('on', !!s.sw[i]);
         r.querySelector('.sw-done').hidden = !lockedDone;
         r.style.outline = hintIdx === i ? '3px solid #2ecc71' : 'none';
@@ -243,8 +336,10 @@ export function mount(ctx) {
       view.topBar.querySelector('.st-hint').textContent = s.status === 'win'
         ? 'Alla 3 delmål klara — Julfriden är låst! ✨'
         : s.hand
-          ? '⚠️ Spökhanden smyger mot Wi-Fi — knäpp bort den!'
-          : MILESTONE_HINTS[s.milestone];
+          ? '⚠️ Spökhanden siktar på Wi-Fi — knäpp bort den!'
+          : s.handMissedMsg
+            ? 'Handen slog av Wi-Fi! Slå på igen och knäpp bort den!'
+            : MILESTONE_HINTS[s.milestone];
 
       view.topBar.querySelectorAll('.st-step').forEach((elStep, idx) => {
         elStep.classList.toggle('done', idx < s.milestone || s.status === 'win');
@@ -272,11 +367,22 @@ export function mount(ctx) {
       }
       view.svg.innerHTML = svg;
 
-      if (s.hand && view.rows[2]) {
+      if (s.handSwatFx) {
+        s.handSwatFx = false;
+        view.triggerHandSwatFx?.();
+      } else if (s.hand && view.rows[2]) {
+        view.clearHandRecoil?.();
         view.hand.hidden = false;
-        view.hand.style.left = `${Math.round(s.hand.x * view.board.clientWidth)}px`;
-        view.hand.style.top = `${Math.max(8, view.rows[2].offsetTop - 26)}px`;
-      } else {
+        const w = view.board.clientWidth || 360;
+        const wifiY = view.rows[2].offsetTop + (view.rows[2].offsetHeight || 56) / 2;
+        view.hand.style.left = `${Math.round(s.hand.x * w)}px`;
+        view.hand.style.top = `${wifiY}px`;
+        const p = Math.min(1, s.hand.elapsed / s.hand.duration);
+        if (view.handRingFg) {
+          view.handRingFg.style.strokeDasharray = RING_CIRC.toFixed(1);
+          view.handRingFg.style.strokeDashoffset = (RING_CIRC * (1 - p)).toFixed(1);
+        }
+      } else if (!view.hand.classList.contains('is-swatted')) {
         view.hand.hidden = true;
       }
     },

@@ -304,9 +304,21 @@ canvas.fill{position:absolute;inset:0;width:100%;height:100%;display:block}
 .st-diodes{display:flex;justify-content:center;gap:10px;padding:8px 0 calc(var(--sab) + 10px);z-index:6}
 .st-diode{width:12px;height:12px;border-radius:50%;background:#1a2b22;border:1px solid #ffffff33;transition:background .25s,box-shadow .25s}
 .st-diode.on{background:#3fd783;border-color:#b8ffda;box-shadow:0 0 12px #3fd783}
-.hand-wrap{position:absolute;z-index:30;background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;cursor:pointer;transition:left .08s linear,top .08s linear}
-.hand-wrap .hand-img{position:static;width:110px;height:110px;mix-blend-mode:normal;filter:drop-shadow(0 0 14px rgba(255,90,90,.85))}
-.hand-pulse{margin-top:-10px;background:#e0183c;color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;box-shadow:0 0 12px #ff3b5c;animation:livepulse 1s infinite}
+.sw-row.is-hand-alarm{border-color:#ff4b5c;box-shadow:0 0 0 2px rgba(255,210,122,.55),0 0 18px rgba(255,59,92,.75);animation:handFramePulse .75s ease-in-out infinite}
+.st-board.is-shaking{animation:shk .32s ease-out}
+.hand-wrap{position:absolute;z-index:35;min-width:104px;min-height:76px;padding:6px 10px;border-radius:18px;background:radial-gradient(circle,rgba(12,10,18,.92) 55%,rgba(12,10,18,.74) 100%);border:2px solid #ff4b5c;box-shadow:0 0 0 3px rgba(255,210,122,.45),0 0 22px rgba(255,59,92,.85),inset 0 0 12px #000c;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:none;transform:translate(-50%,-50%);transition:left .08s linear,top .08s linear;animation:handFramePulse .9s ease-in-out infinite}
+.hand-wrap.is-swatted{pointer-events:none;animation:handRecoil .38s cubic-bezier(.2,.9,.3,1) forwards}
+.hand-ring{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);pointer-events:none;transform:rotate(-90deg)}
+.hand-ring-bg{fill:none;stroke:rgba(255,255,255,.18);stroke-width:3}
+.hand-ring-fg{fill:none;stroke:#ffd27a;stroke-width:3.5;stroke-linecap:round;filter:drop-shadow(0 0 6px #ff4b5c)}
+.hand-wrap .hand-img{position:relative;width:54px;height:54px;object-fit:contain;mix-blend-mode:normal;filter:drop-shadow(0 0 8px rgba(0,0,0,.95)) drop-shadow(0 0 10px rgba(255,210,122,.65));animation:handTremor .16s infinite}
+.hand-cta{position:relative;margin-top:2px;background:linear-gradient(90deg,#e0183c,#ff6b35);color:#fff;font-size:10px;font-weight:900;letter-spacing:.3px;padding:2px 7px;border-radius:999px;border:1px solid #ffd27a;box-shadow:0 0 10px #ff3b5c;white-space:nowrap;animation:livepulse .95s infinite}
+.hand-hit-pop{position:absolute;z-index:40;transform:translate(-50%,-50%);pointer-events:none;font-size:20px;font-weight:900;color:#ffe6a3;text-shadow:0 2px 8px #000,0 0 16px #ff3b5c;animation:handHitPop .65s ease-out forwards}
+.hand-spark{position:absolute;z-index:39;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#ffe36a;box-shadow:0 0 10px #ffd27a;pointer-events:none;animation:spDust .45s ease-out forwards}
+@keyframes handFramePulse{0%,100%{box-shadow:0 0 0 2px rgba(255,210,122,.45),0 0 18px rgba(255,59,92,.75)}50%{box-shadow:0 0 0 4px rgba(255,210,122,.85),0 0 26px rgba(255,59,92,1)}}
+@keyframes handTremor{0%,100%{transform:translate(0,0) rotate(0)}33%{transform:translate(-2px,1px) rotate(-2deg)}66%{transform:translate(2px,-1px) rotate(2deg)}}
+@keyframes handRecoil{0%{transform:translate(-50%,-50%) rotate(0) scale(1);opacity:1}100%{transform:translate(calc(-50% + 140px),calc(-50% - 24px)) rotate(38deg) scale(.75);opacity:0}}
+@keyframes handHitPop{0%{transform:translate(-50%,-40%) scale(.7);opacity:0}25%{transform:translate(-50%,-65%) scale(1.18);opacity:1}100%{transform:translate(-50%,-110%) scale(.95);opacity:0}}
 
 /* Candy Crush specialgodis & juice */
 .cc-spirit-box{overflow:visible}

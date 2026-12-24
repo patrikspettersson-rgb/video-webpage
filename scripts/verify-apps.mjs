@@ -307,18 +307,52 @@ await test('Candy Crush: 4 fasta 2×2-isblock (15 drag), 0-drags spärr vid flyt
   finish(l);
 });
 
-// ---------------------------------------------------------------- 4) Inställningar (orörd, 3 delmål)
-await test('Inställningar: 3 låsbara delmål, spökhand (utan reset), Nisse-hjälp & ande', async () => {
+// ---------------------------------------------------------------- 4) Inställningar (3 delmål & distinkt sabotagehand)
+await test('Inställningar: 3 låsbara delmål, spökhand (Bluetooth+Wi-Fi, 3,5s timeout-återtåg, tryck & högersvep), Nisse-hjälp & ande', async () => {
   const h = await open('settings');
   const rows = h.app.el.querySelectorAll('.sw-row');
   assert(rows.length === 5 && h.app.el.querySelector('.tog.lever'), '5 mässingsreglage');
   assert(h.app.el.querySelector('.spirit-actor')?.style.pointerEvents === 'none', 'ande har pointer-events: none');
   click(rows[0]); pump(2);
   assert(h.app.getState().locked[0] === true && h.app.getState().milestone === 1, 'Delmål 1/3 låst');
+
+  // (a) Handen syns INTE när bara Wi-Fi är PÅ (Bluetooth AV)
+  click(rows[2]); pump(2);
+  assert(h.app.getState().sw[1] === 0 && h.app.getState().sw[2] === 1 && h.app.getState().hand === null, 'handen triggar inte utan Bluetooth');
+  assert(h.app.el.querySelector('.hand-wrap').hidden === true, 'hand-wrap dold när bara Wi-Fi är PÅ');
+  click(rows[2]); pump(2); // återställ Wi-Fi AV
+
+  // (a) Handen syns när både Bluetooth + Wi-Fi är PÅ
   click(rows[1]); pump(2);
-  assert(h.app.getState().hand !== null, 'spökhanden smyger in när Wi-Fi slås på');
+  assert(h.app.getState().sw[1] === 1 && h.app.getState().sw[2] === 1 && h.app.getState().hand !== null, 'spökhanden smyger in när Bluetooth+Wi-Fi slås på');
+  assert(h.app.el.querySelector('.hand-wrap').hidden === false && rows[2].classList.contains('is-hand-alarm'), 'hand synlig & Wi-Fi larmar');
+
+  // (b) Timeout (3,5 s) slår av Wi-Fi och döljer handen direkt
+  for (let i = 0; i < 40; i++) { h.app.dispatch({ type: 'tick', dt: 0.1 }); }
+  pump(2);
+  assert(h.app.getState().sw[2] === 0 && h.app.getState().hand === null, 'timeout slår av Wi-Fi och drar tillbaka handen');
+  assert(h.app.el.querySelector('.hand-wrap').hidden === true, 'handen dold omedelbart vid timeout');
+  assert(h.app.el.querySelector('.st-hint').textContent.includes('Handen slog av Wi-Fi'), 'kort statusrad efter missad reaktion');
+
+  // (c) Tryck (pointerdown) knäpper bort handen & låser Delmål 2/3
+  click(rows[2]); pump(2);
+  assert(h.app.getState().hand !== null, 'spökhanden återkommer när Wi-Fi slås på igen');
   click(h.app.el.querySelector('.hand-wrap'), 'pointerdown'); pump(2);
-  assert(h.app.getState().locked[1] && h.app.getState().locked[2] && h.app.getState().milestone === 2, 'Delmål 2/3 låst');
+  assert(h.app.getState().handSwatted === true && h.app.getState().locked[1] && h.app.getState().locked[2] && h.app.getState().milestone === 2, 'tryck knäpper bort handen & låser Delmål 2/3');
+  assert(h.app.el.querySelector('.hand-hit-pop')?.textContent.includes('AJ!'), 'AJ!-pop visas vid träff');
+
+  // (c2) Högersvep (dx >= 28 px) knäpper också bort handen
+  const h2 = await open('settings');
+  const rows2 = h2.app.el.querySelectorAll('.sw-row');
+  click(rows2[0]); pump(2);
+  click(rows2[1]); pump(2);
+  const hand2 = h2.app.el.querySelector('.hand-wrap');
+  click(hand2, 'pointerdown', { clientX: 100 });
+  click(hand2, 'pointermove', { clientX: 132 });
+  pump(2);
+  assert(h2.app.getState().handSwatted === true && h2.app.getState().milestone === 2, 'högersvep (dx >= 28) knäpper bort handen & låser Delmål 2/3');
+  finish(h2);
+
   click(rows[3]); pump(2);
   assert(h.app.getState().status === 'win', 'Delmål 3/3 låser Julfriden -> vinst');
   await settle();
