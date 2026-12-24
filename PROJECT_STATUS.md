@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-23 21:38 CET
+- **Senast uppdaterad:** 2026-12-24 05:44 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
-- **Senaste commit:** `51b227e` — ORDER #017: Ta bort Instagram ur Jul-OS (3-apparskedja: Spotify -> Candy -> Settings -> Swish)
+- **Senaste commit:** `5543025` — ORDER #018: Laga AR person-träff (MediaPipe CPU + cover-crop + överkropps-hitbox)
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #017 (Ta bort Instagram ur Jul-OS: 3-apparskedja Spotify -> Candy -> Settings -> Swish — 51b227e)
+- **Senaste hanterade order:** ORDER #018 (Laga AR person-träff: MediaPipe CPU + cover-crop + överkropps-hitbox — 5543025)
 
 ## Fas-checklista (enligt SPEC.md)
 
