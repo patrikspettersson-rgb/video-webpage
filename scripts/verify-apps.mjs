@@ -495,6 +495,110 @@ await test('AR: radar-hysteres (±180°), smyg-hastighetsfaktor, klampad CAPTURE
   stage.innerHTML = '';
 });
 
+// ---------------------------------------------------------------- 7) AR person-träff: cover-crop, överkropps-hitbox, frys/zoom & ?debug=1
+await test('AR person-träff: computeVideoCoverCrop, hitTestPersonBox, frys/zoom-overlay & ?debug=1', async () => {
+  const arMod = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/ar.js')).href);
+  const { computeVideoCoverCrop, hitTestPersonBox, mountAR } = arMod;
+  const { SensorController } = await import(pathToFileURL(path.join(ROOT, 'ar-test/sensors.js')).href);
+
+  // 7a) computeVideoCoverCrop: liggande 1280x720-video på stående 390x844-mobil
+  const cropMob = computeVideoCoverCrop(1280, 720, 390, 844);
+  const expSwMob = 390 * (720 / 844);
+  assert(Math.abs(cropMob.sy) < 1e-6 && Math.abs(cropMob.sh - 720) < 1e-6, 'liggande video på stående mobil behåller full höjd 720');
+  assert(Math.abs(cropMob.sw - expSwMob) < 0.05 && Math.abs(cropMob.sx - (1280 - expSwMob) / 2) < 0.05, 'liggande video center-croppas horisontellt mot 390x844');
+
+  // 7b) computeVideoCoverCrop: stående 720x1280-video på bred 844x390-yta
+  const cropWide = computeVideoCoverCrop(720, 1280, 844, 390);
+  const expShWide = 390 * (720 / 844);
+  assert(Math.abs(cropWide.sx) < 1e-6 && Math.abs(cropWide.sw - 720) < 1e-6, 'stående video på bred yta behåller full bredd 720');
+  assert(Math.abs(cropWide.sh - expShWide) < 0.05 && Math.abs(cropWide.sy - (1280 - expShWide) / 2) < 0.05, 'stående video center-croppas vertikalt mot 844x390');
+
+  // 7c) hitTestPersonBox: ansikte, axel/bröst under ansiktet, samt miss långt utanför
+  const face = { x: 0.4, y: 0.2, w: 0.2, h: 0.2 }; // x:[0.27..0.73], y:[0.11..0.84]
+  assert(hitTestPersonBox(0.5, 0.3, face) === true, 'träff mitt i ansikte');
+  assert(hitTestPersonBox(0.5, 0.65, face) === true, 'träff på bröst/överkropp under ansiktet');
+  assert(hitTestPersonBox(0.3, 0.52, face) === true, 'träff på axel bredvid ansiktets x-spann');
+  assert(hitTestPersonBox(0.05, 0.1, face) === false, 'miss långt uppe till vänster');
+  assert(hitTestPersonBox(0.92, 0.92, face) === false, 'miss långt nere till höger');
+
+  // 7d) AR-scenen med mockat ansikte utan ?debug=1 -> frys/zoom-overlay + glitter/ljud + ren återgång
+  const stage = document.getElementById('stage');
+  const videoEl = document.createElement('video');
+  Object.defineProperty(videoEl, 'videoWidth', { value: 1280, configurable: true });
+  Object.defineProperty(videoEl, 'videoHeight', { value: 720, configurable: true });
+  const sensors = new SensorController({ videoEl, panTargetEl: stage });
+  sensors.mode = 'ar';
+  sensors.hasCamera = true;
+
+  const origFD = window.FaceDetector;
+  window.FaceDetector = class FakeFaceDetector {
+    async detect(cv) {
+      return [{ boundingBox: { x: cv.width * 0.4, y: cv.height * 0.2, width: cv.width * 0.2, height: cv.height * 0.2 } }];
+    }
+  };
+
+  try {
+    dom.reconfigure({ url: 'https://example.test/jul/?to=simon' });
+    let ar = mountAR({ audio, stage }, { sensors, videoEl, arStart: Promise.resolve(), done: () => {} });
+    await Promise.resolve();
+    sensors.yaw = 180;
+    sensors._targetYaw = 180;
+    pump(3, 16);
+
+    assert(stage.querySelector('.ar-debug') === null, '0 debug-element utan ?debug=1');
+    assert(ar.getState().debugVisible === false, 'debugVisible === false utan ?debug=1');
+
+    // Missa anden (som är bakom ryggen vid yaw=0) och träffa personens bröst/axel (0.5, 0.58)
+    const canvas = stage.querySelector('.ar-scene > canvas.fill');
+    voiceCalls.length = 0;
+    click(canvas, 'pointerdown', { clientX: W * 0.5, clientY: H * 0.58 });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    pump(2, 16);
+
+    const freezeEl = stage.querySelector('.ar-freeze');
+    assert(freezeEl !== null, 'person-träff visar .ar-freeze overlay');
+    assert(/^50(\.0+)?%\s+30(\.0+)?%$/.test(freezeEl.style.transformOrigin), 'transform-origin satt på ansiktets centrum (50%, 30%), fick: ' + freezeEl.style.transformOrigin);
+    assert(freezeEl.style.transform === 'scale(1.65)', 'zoomar mjukt till scale(1.65)');
+    assert(stage.querySelector('.bubble') !== null, 'pratbubbla visas vid person-träff');
+    assert(voiceCalls.includes('shock'), 'spelar shock-röst vid person-träff');
+    assert(ar.getState().hits === 0 && ar.getState().frozen === true, 'träffräknaren orörd och frozen=true');
+
+    // Pumpa förbi 1,6 s -> återgår rent till live-jakt utan låst skjutning
+    pump(46, 40);
+    assert(stage.querySelector('.ar-freeze') === null, 'frys-overlay rensas efter ~1,6 s');
+    assert(ar.getState().frozen === false && ar.getState().phase === 'HUNT', 'återgår rent till HUNT');
+
+    // Skjut glöggpil på anden efter återgång -> fungerar direkt
+    ar.triggerHitForTest();
+    assert(ar.getState().hits === 1, 'skjutning fungerar direkt efter återgång');
+    ar.destroy();
+    stage.innerHTML = '';
+
+    // 7e) ?debug=1 visar diskret diagnostikrad
+    dom.reconfigure({ url: 'https://example.test/jul/?to=simon&debug=1' });
+    ar = mountAR({ audio, stage }, { sensors, videoEl, arStart: Promise.resolve(), done: () => {} });
+    await Promise.resolve();
+    pump(2, 16);
+    const dbg = stage.querySelector('.ar-debug');
+    assert(dbg !== null && dbg.textContent.includes('FACE:'), 'visar .ar-debug vid ?debug=1');
+    click(stage.querySelector('.ar-scene > canvas.fill'), 'pointerdown', { clientX: W * 0.5, clientY: H * 0.58 });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert(dbg.textContent.includes('faces:1 hit:yes'), 'debug-rad uppdateras med faces:1 hit:yes');
+    ar.destroy();
+  } finally {
+    dom.reconfigure({ url: 'https://example.test/jul/' });
+    if (origFD === undefined) delete window.FaceDetector;
+    else window.FaceDetector = origFD;
+    sensors.destroy();
+    stage.innerHTML = '';
+  }
+});
+
+
 // ---------------------------------------------------------------- slutrapport
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);

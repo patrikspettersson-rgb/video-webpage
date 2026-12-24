@@ -73,27 +73,119 @@ export function gyroSteerWithDeadzone(deg, deadzone = 2.5, maxDeg = 22) {
   return Math.sign(d) * clamp((abs - deadzone) / Math.max(1, maxDeg - deadzone), 0, 1);
 }
 
-/** Lättviktig, helt tyst ansiktsdetektor (FaceDetector API eller MediaPipe via CDN). */
-function createFaceDetector() {
-  const det = { ready: false, detect: async () => [] };
-  (async () => {
+const MP_VISION_VERSION = '0.10.14';
+const MP_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VISION_VERSION}/vision_bundle.mjs`;
+const MP_WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VISION_VERSION}/wasm`;
+const MP_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+
+/**
+ * Räknar ut exakt synlig rektangel (sx, sy, sw, sh) i <video> (videoW × videoH)
+ * vid CSS object-fit: cover i en yta med storlek (stageW × stageH).
+ */
+export function computeVideoCoverCrop(videoW, videoH, stageW, stageH) {
+  const vw = Number(videoW) || 0;
+  const vh = Number(videoH) || 0;
+  const rw = Number(stageW) || 0;
+  const rh = Number(stageH) || 0;
+  if (vw <= 0 || vh <= 0 || rw <= 0 || rh <= 0) {
+    return { sx: 0, sy: 0, sw: Math.max(0, vw), sh: Math.max(0, vh) };
+  }
+  const scale = Math.max(rw / vw, rh / vh);
+  const sw = clamp(rw / scale, 0, vw);
+  const sh = clamp(rh / scale, 0, vh);
+  const sx = clamp((vw - sw) / 2, 0, vw - sw);
+  const sy = clamp((vh - sh) / 2, 0, vh - sh);
+  return { sx, sy, sw, sh };
+}
+
+/**
+ * Generös person-träffzon från normaliserad ansiktsruta { x, y, w, h } i [0..1]:
+ * ±0.65w i sidled, +0.45h uppåt, +2.2h nedåt (hals, axlar & överkropp), klampad till [0..1].
+ */
+export function hitTestPersonBox(tapNormX, tapNormY, faceBoxNorm) {
+  if (!faceBoxNorm) return false;
+  const x = Number(faceBoxNorm.x);
+  const y = Number(faceBoxNorm.y);
+  const w = Number(faceBoxNorm.w ?? faceBoxNorm.width);
+  const h = Number(faceBoxNorm.h ?? faceBoxNorm.height);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return false;
+  }
+  if (!Number.isFinite(tapNormX) || !Number.isFinite(tapNormY)) return false;
+  const left = clamp(x - 0.65 * w, 0, 1);
+  const right = clamp(x + w + 0.65 * w, 0, 1);
+  const top = clamp(y - 0.45 * h, 0, 1);
+  const bottom = clamp(y + h + 2.2 * h, 0, 1);
+  return tapNormX >= left && tapNormX <= right && tapNormY >= top && tapNormY <= bottom;
+}
+
+/** Lättviktig, helt tyst ansiktsdetektor (låst MediaPipe vision_bundle + CPU-delegate, ev. native fallback). */
+function createFaceDetector(onStatus) {
+  let mpDetector = null;
+  let nativeDetector = null;
+  let initPromise = null;
+
+  if (typeof window !== 'undefined' && 'FaceDetector' in window) {
     try {
-      if ('FaceDetector' in window) {
-        const fd = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 4 });
-        det.detect = async (cv) => (await fd.detect(cv)).map((f) => f.boundingBox);
-        det.ready = true;
-        return;
+      nativeDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 6 });
+    } catch { /* ignorera trasig native API */ }
+  }
+
+  const det = {
+    status: 'LOADING',
+    error: '',
+    get ready() {
+      return Boolean(mpDetector || nativeDetector);
+    },
+    init() {
+      if (initPromise) return initPromise;
+      det.status = 'LOADING';
+      onStatus?.();
+      initPromise = (async () => {
+        try {
+          const mp = await import(MP_BUNDLE_URL);
+          const fs = await mp.FilesetResolver.forVisionTasks(MP_WASM_URL);
+          mpDetector = await mp.FaceDetector.createFromOptions(fs, {
+            baseOptions: { modelAssetPath: MP_MODEL_URL, delegate: 'CPU' },
+            runningMode: 'IMAGE',
+            minDetectionConfidence: 0.35,
+          });
+          det.status = 'READY (mp)';
+          det.error = '';
+        } catch (err) {
+          det.error = String(err?.message || err || 'init error').slice(0, 64);
+          det.status = nativeDetector ? 'READY (native)' : 'FALLBACK';
+        }
+        onStatus?.();
+      })();
+      return initPromise;
+    },
+    async detect(cv) {
+      if (mpDetector) {
+        try {
+          const res = mpDetector.detect(cv);
+          return (res?.detections || [])
+            .map((d) => d?.boundingBox)
+            .filter(Boolean)
+            .map((b) => ({ x: b.originX, y: b.originY, width: b.width, height: b.height }));
+        } catch {
+          /* fall vidare till ev. native fallback */
+        }
       }
-      const mp = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
-      const fs = await mp.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-      const d = await mp.FaceDetector.createFromOptions(fs, {
-        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite' },
-        runningMode: 'IMAGE',
-      });
-      det.detect = async (cv) => d.detect(cv).detections.map((x) => x.boundingBox).filter(Boolean).map((b) => ({ x: b.originX, y: b.originY, width: b.width, height: b.height }));
-      det.ready = true;
-    } catch { /* tyst fallback */ }
-  })();
+      if (nativeDetector) {
+        try {
+          const faces = await nativeDetector.detect(cv);
+          return (faces || [])
+            .map((f) => f?.boundingBox)
+            .filter(Boolean)
+            .map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height }));
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    },
+  };
   return det;
 }
 
@@ -104,6 +196,24 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   const stealthBadge = el('div', 'ar-stealth-badge emerald', '🤫 Smyger bra — anden lugnar sig');
   const hint = el('div', 'sub ar-hint', 'Tryck direkt på anden för att skjuta en glöggpil! 🍷');
   root.append(hud, stealthBadge, hint);
+
+  const loc = typeof window !== 'undefined' ? window.location : globalThis.location;
+  const debugMode = new URLSearchParams(loc?.search || '').get('debug') === '1';
+  let debugEl = null;
+  let lastDebugShot = null;
+  const refreshDebug = () => {
+    if (!debugEl) return;
+    const base = `FACE: ${detector.status}`;
+    const shot = lastDebugShot
+      ? ` | faces:${lastDebugShot.faces} hit:${lastDebugShot.hit ? 'yes' : 'no'} (${lastDebugShot.ms}ms)`
+      : '';
+    const err = detector.error ? ` | ${detector.error}` : '';
+    debugEl.textContent = base + shot + err;
+  };
+  if (debugMode) {
+    debugEl = el('div', 'ar-debug', 'FACE: LOADING');
+    root.appendChild(debugEl);
+  }
 
   // Swish-fångstportal (CAPTURE_BEAM -> GYRO_DRAG_TO_SWISH -> SWISH_BREACH)
   const portal = el('div', 'ar-portal', `
@@ -138,13 +248,18 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   const spirit = createSpiritActor(root, { mood: 'idle', audio: ctx.audio, size: 132, className: 'spirit-ar' });
   const parts = new Particles();
   const snow = new Snow(40);
-  const detector = createFaceDetector();
+  const detector = createFaceDetector(refreshDebug);
+  const snapCv = document.createElement('canvas');
+  const snapCtx = snapCv.getContext('2d');
 
   const sp = { yaw: 0, pitch: 5, ty: 40, tp: 5, t: 0, wanderT: 0, hitCooldown: 0, squash: 0, depth: 1 };
   const darts = [];
   let phase = 'HUNT'; // 'HUNT' | 'CAPTURE_BEAM' | 'GYRO_DRAG_TO_SWISH' | 'SWISH_BREACH'
   let hits = 0, freeze = null, bubble = null, ended = false, last = performance.now(), raf = 0, lineIdx = 0, started = false;
   let frozenCv = null;
+  let freezeTimer = 0;
+  let bubbleTimer = 0;
+  let personCooldownT = 0;
 
   // Radar-hysteres & smyg-state
   let lastArrowSide = 0; // -1 | 0 | 1
@@ -186,9 +301,16 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     window.addEventListener('deviceorientation', onRawBeta, true);
   }
 
+  const isCam = () => sensors.mode === 'ar' && sensors.hasCamera;
+  if (isCam()) detector.init();
+  refreshDebug();
+
   arStart.then(() => {
     started = true;
-    if (sensors.mode === 'ar' && sensors.hasCamera) videoEl.classList.add('active');
+    if (isCam()) {
+      videoEl.classList.add('active');
+      detector.init();
+    }
     sensors.recenter();
   });
   arStart.catch(() => { started = true; });
@@ -199,7 +321,6 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     const dy = pitch - sensors.pitch;
     return { x: cv.w / 2 + dx * ppd(), y: cv.h * 0.44 - dy * ppd(), dx, dy };
   };
-  const isCam = () => sensors.mode === 'ar' && sensors.hasCamera;
 
   function relocate() {
     const away = (sensors.yaw + (Math.random() < 0.5 ? -1 : 1) * rand(65, 110) + 360) % 360;
@@ -208,10 +329,24 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   }
 
   function say(text, ms) {
+    clearTimeout(bubbleTimer);
     bubble?.remove();
     bubble = el('div', 'bubble', text);
     root.appendChild(bubble);
-    setTimeout(() => { bubble?.remove(); bubble = null; }, ms);
+    bubbleTimer = setTimeout(() => { bubble?.remove(); bubble = null; }, ms);
+  }
+
+  function clearPersonFreeze() {
+    clearTimeout(freezeTimer);
+    freezeTimer = 0;
+    if (frozenCv) {
+      frozenCv.remove();
+      frozenCv = null;
+    }
+    if (freeze) {
+      freeze = null;
+      personCooldownT = 1.5;
+    }
   }
 
   function setArcProgress(p) {
@@ -383,35 +518,93 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   cv.c.addEventListener('pointercancel', () => { screenDragY = null; });
 
   async function personCheck(px, py) {
-    if (!detector.ready || !isCam() || !videoEl.videoWidth) return;
-    const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
-    const sc = 320 / vw;
-    const snap = document.createElement('canvas');
-    snap.width = 320; snap.height = Math.round(vh * sc);
-    snap.getContext('2d').drawImage(videoEl, 0, 0, snap.width, snap.height);
-    const cover = Math.max(cv.w / vw, cv.h / vh);
-    const ox = (vw * cover - cv.w) / 2, oy = (vh * cover - cv.h) / 2;
-    const vx = ((px + ox) / cover) * sc, vy = ((py + oy) / cover) * sc;
-    let faces = [];
-    try { faces = await detector.detect(snap); } catch { return; }
-    const f = faces.find((b) => vx > b.x - b.width * 0.6 && vx < b.x + b.width * 1.6 && vy > b.y - b.height * 0.6 && vy < b.y + b.height * 3.2);
-    if (!f) return;
+    if (ended || phase !== 'HUNT' || freeze || personCooldownT > 0) return;
+    if (!isCam() || !videoEl.videoWidth || !videoEl.videoHeight || !snapCtx || !cv.w || !cv.h) return;
+    if (!detector.ready) {
+      detector.init();
+      lastDebugShot = { faces: 0, hit: false, ms: 0 };
+      refreshDebug();
+      return;
+    }
+
+    const crop = computeVideoCoverCrop(videoEl.videoWidth, videoEl.videoHeight, cv.w, cv.h);
+    const maxSide = 480;
+    const aspect = cv.w / Math.max(1, cv.h);
+    const snapW = cv.w >= cv.h ? maxSide : Math.max(1, Math.round(maxSide * aspect));
+    const snapH = cv.w >= cv.h ? Math.max(1, Math.round(maxSide / aspect)) : maxSide;
+    if (snapCv.width !== snapW || snapCv.height !== snapH) {
+      snapCv.width = snapW;
+      snapCv.height = snapH;
+    }
+    snapCtx.drawImage(videoEl, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, snapW, snapH);
+
+    const t0 = performance.now();
+    let rawFaces = [];
+    try {
+      rawFaces = await detector.detect(snapCv);
+    } catch {
+      rawFaces = [];
+    }
+    const ms = Math.max(0, Math.round(performance.now() - t0));
+    if (ended || phase !== 'HUNT' || freeze) return;
+
+    const facesNorm = rawFaces
+      .map((b) => ({
+        x: (b.x ?? b.originX ?? 0) / snapW,
+        y: (b.y ?? b.originY ?? 0) / snapH,
+        w: (b.width ?? b.w ?? 0) / snapW,
+        h: (b.height ?? b.h ?? 0) / snapH,
+      }))
+      .filter((b) => b.w > 0 && b.h > 0);
+
+    const tapNormX = clamp(px / cv.w, 0, 1);
+    const tapNormY = clamp(py / cv.h, 0, 1);
+
+    let hitFace = null;
+    let bestDist = Infinity;
+    for (const f of facesNorm) {
+      if (!hitTestPersonBox(tapNormX, tapNormY, f)) continue;
+      const d = Math.hypot(tapNormX - (f.x + f.w / 2), tapNormY - (f.y + f.h / 2));
+      if (d < bestDist) {
+        bestDist = d;
+        hitFace = f;
+      }
+    }
+
+    lastDebugShot = { faces: facesNorm.length, hit: Boolean(hitFace), ms };
+    refreshDebug();
+    if (!hitFace) return;
+
+    const cxPct = clamp((hitFace.x + hitFace.w / 2) * 100, 0, 100);
+    const cyPct = clamp((hitFace.y + hitFace.h / 2) * 100, 0, 100);
+    const fx = (cxPct / 100) * cv.w;
+    const fy = (cyPct / 100) * cv.h;
+
     const full = document.createElement('canvas');
-    full.width = cv.w; full.height = cv.h;
-    full.className = 'fill';
-    const g = full.getContext('2d');
-    g.drawImage(videoEl, -ox, -oy, vw * cover, vh * cover);
-    const fx = ((f.x + f.width / 2) / sc) * cover - ox, fy = ((f.y + f.height / 2) / sc) * cover - oy;
-    full.style.cssText = `transform-origin:${fx}px ${fy}px;transition:transform 1.4s ease-out;z-index:5`;
-    root.insertBefore(full, hud);
+    full.width = cv.w;
+    full.height = cv.h;
+    full.className = 'fill ar-freeze';
+    full.getContext('2d').drawImage(snapCv, 0, 0, cv.w, cv.h);
+    full.style.transformOrigin = `${cxPct.toFixed(2)}% ${cyPct.toFixed(2)}%`;
+    full.style.transform = 'scale(1)';
+    root.insertBefore(full, cv.c);
     frozenCv = full;
-    freeze = { until: performance.now() + 1500 };
-    requestAnimationFrame(() => (full.style.transform = 'scale(1.9)'));
-    parts.burst(fx, fy, 40, { colors: ['#8b1a2b', '#ffd27a', '#fff'] });
-    ctx.audio.sfx('boom'); ctx.audio.sfx('glitter');
+    freeze = { elapsed: 0, dur: 1.6 };
+    spirit.set25D({ visible: false, trail: false });
+
+    requestAnimationFrame(() => {
+      if (!ended && frozenCv === full) full.style.transform = 'scale(1.65)';
+    });
+
+    parts.burst(px, py, 36, { min: 40, max: 220, size: 6, colors: ['#8b1a2b', '#b8253f', '#ffd27a', '#fff'] });
+    parts.burst(fx, fy, 32, { min: 30, max: 180, size: 5, colors: ['#8b1a2b', '#ffd27a', '#fff'] });
+    ctx.audio.playSpiritVoice?.('shock');
+    ctx.audio.sfx('boom');
+    ctx.audio.sfx('glitter');
     shake(root);
-    say(LINES[lineIdx++ % LINES.length], 1500);
-    setTimeout(() => { full.remove(); frozenCv = null; freeze = null; }, 1500);
+    say(LINES[lineIdx++ % LINES.length], 1600);
+    clearTimeout(freezeTimer);
+    freezeTimer = setTimeout(clearPersonFreeze, 1650);
   }
 
   function onHit(p) {
@@ -437,6 +630,10 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
   function finish() {
     if (ended) return;
     ended = true;
+    clearPersonFreeze();
+    clearTimeout(bubbleTimer);
+    bubble?.remove();
+    bubble = null;
     beamHandle?.stop?.();
     ctx.audio.stopCaptureBeam?.();
     if (typeof window !== 'undefined') window.removeEventListener('deviceorientation', onRawBeta, true);
@@ -622,6 +819,11 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     if (hapticCooldown > 0) hapticCooldown = Math.max(0, hapticCooldown - dt);
     if (spookHoldT > 0) spookHoldT = Math.max(0, spookHoldT - dt);
     if (spookReactCooldown > 0) spookReactCooldown = Math.max(0, spookReactCooldown - dt);
+    if (personCooldownT > 0) personCooldownT = Math.max(0, personCooldownT - dt);
+    if (freeze) {
+      freeze.elapsed += dt;
+      if (freeze.elapsed >= freeze.dur) clearPersonFreeze();
+    }
 
     // Mjukt lågpassfiltrerad rotationshastighet (°/s)
     const rawSpeed = sensors.angularSpeed || 0;
@@ -648,28 +850,30 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       if (sp.hitCooldown > 0) sp.hitCooldown = Math.max(0, sp.hitCooldown - dt);
       const fleeing = sp.hitCooldown > 0;
       const mult = fleeing ? 1.0 : effectiveStealth.speedMult;
-      sp.wanderT += dt * mult;
+      if (!freeze) sp.wanderT += dt * mult;
 
       stealthBadge.hidden = false;
       stealthBadge.className = `ar-stealth-badge ${effectiveStealth.tone}`;
       stealthBadge.textContent = effectiveStealth.label;
 
-      if (!fleeing && (Math.abs(shortestAngleDiff(sp.yaw, sp.ty)) < 4 || Math.random() < dt * 0.42 * mult)) {
-        sp.ty = (sp.yaw + rand(-64, 64) + 360) % 360; sp.tp = rand(-10, 22);
+      if (!freeze) {
+        if (!fleeing && (Math.abs(shortestAngleDiff(sp.yaw, sp.ty)) < 4 || Math.random() < dt * 0.42 * mult)) {
+          sp.ty = (sp.yaw + rand(-64, 64) + 360) % 360; sp.tp = rand(-10, 22);
+        }
+        const dy = shortestAngleDiff(sp.yaw, sp.ty);
+        const spd = fleeing ? 140 : 32 * mult;
+        sp.yaw = (sp.yaw + Math.sign(dy) * Math.min(Math.abs(dy), spd * dt) + 360) % 360;
+        sp.pitch += (sp.tp - sp.pitch) * dt * (fleeing ? 4.5 : 1.7 * mult);
+        const targetDepth = fleeing ? 1.18 : (0.82 + 0.32 * (0.5 + 0.5 * Math.sin(sp.wanderT * 1.15)));
+        sp.depth += (targetDepth - sp.depth) * dt * 2.5;
       }
-      const dy = shortestAngleDiff(sp.yaw, sp.ty);
-      const spd = fleeing ? 140 : 32 * mult;
-      sp.yaw = (sp.yaw + Math.sign(dy) * Math.min(Math.abs(dy), spd * dt) + 360) % 360;
-      sp.pitch += (sp.tp - sp.pitch) * dt * (fleeing ? 4.5 : 1.7 * mult);
-      const targetDepth = fleeing ? 1.18 : (0.82 + 0.32 * (0.5 + 0.5 * Math.sin(sp.wanderT * 1.15)));
-      sp.depth += (targetDepth - sp.depth) * dt * 2.5;
 
       const p = project(sp.yaw, sp.pitch);
       lastArrowSide = stepArrowHysteresis(p.dx, lastArrowSide);
       const radStep = wrapDeltaYaw(p.dx - radarSmoothedDx);
       radarSmoothedDx = wrapDeltaYaw(radarSmoothedDx + radStep * Math.min(1, dt * 10));
 
-      const onScreen = p.x > -24 && p.x < w + 24 && p.y > -24 && p.y < h + 24 && Math.abs(p.dx) < 95;
+      const onScreen = !freeze && p.x > -24 && p.x < w + 24 && p.y > -24 && p.y < h + 24 && Math.abs(p.dx) < 95;
       if (onScreen) {
         const sy = p.y + Math.sin(sp.wanderT * 3.1) * 7;
         const alpha = fleeing ? 0.5 + 0.4 * Math.abs(Math.sin(sp.t * 24)) : 1;
@@ -686,7 +890,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
         if (fleeing && Math.random() < dt * 18) parts.burst(p.x, sy, 2, { min: 15, max: 60, size: 3, colors: ['#ffd27a', '#fff', '#7dffb0'] });
       } else {
         spirit.set25D({ x: p.x, y: p.y, visible: false, trail: false });
-        drawOffscreenArrow(g, w, h, p, lastArrowSide);
+        if (!freeze) drawOffscreenArrow(g, w, h, p, lastArrowSide);
       }
 
       // Stabil miniradar med mjukdämpad prick
@@ -874,6 +1078,9 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
         breachStep,
         lastArrowSide,
         camSpeed,
+        frozen: Boolean(freeze),
+        personCooldownT,
+        debugVisible: Boolean(debugEl),
       };
     },
     triggerHitForTest() {
@@ -891,6 +1098,10 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
     },
     destroy() {
       ended = true;
+      clearPersonFreeze();
+      clearTimeout(bubbleTimer);
+      bubble?.remove();
+      bubble = null;
       beamHandle?.stop?.();
       ctx.audio.stopCaptureBeam?.();
       if (typeof window !== 'undefined') window.removeEventListener('deviceorientation', onRawBeta, true);
