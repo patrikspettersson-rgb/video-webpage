@@ -172,17 +172,9 @@ await test('Spotify: 3D-vinyllabyrint A -> B, 3 spår, rytmisk basport, Nisse-hj
   finish(h);
 });
 
-// ---------------------------------------------------------------- 2) Jul-OS 3-apparskedja: spotify -> candycrush -> settings -> upplåst swish (0 Instagram)
-await test('Jul-OS: 0 Instagram-referenser, symmetrisk 2x2-layout & 3-apparskedja (Spotify -> Candy -> Settings -> Swish)', async () => {
-  assert(!fs.existsSync(path.join(ROOT, 'jul/apps/instagram.js')), 'jul/apps/instagram.js måste vara borttagen');
-  const walkJs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
-    const p = path.join(dir, d.name);
-    return d.isDirectory() ? walkJs(p) : (d.name.endsWith('.js') ? [p] : []);
-  });
-  for (const jsFile of walkJs(path.join(ROOT, 'jul'))) {
-    const src = fs.readFileSync(jsFile, 'utf8');
-    assert(!/instagram/i.test(src), `0 Instagram-referenser i ${path.relative(ROOT, jsFile)}`);
-  }
+// ---------------------------------------------------------------- 2) Jul-OS 4-apparskedja: spotify -> instagram -> candycrush -> settings -> upplåst swish
+await test('Jul-OS: 5-ikonslayout & 4-apparskedja (Spotify -> Instagram -> Candy -> Settings -> Swish)', async () => {
+  assert(fs.existsSync(path.join(ROOT, 'jul/apps/instagram.js')), 'jul/apps/instagram.js måste finnas');
 
   const css = fs.readFileSync(path.join(ROOT, 'jul/style.css'), 'utf8');
   for (const sel of ['.os.zoom-in', '.os .push']) {
@@ -190,41 +182,52 @@ await test('Jul-OS: 0 Instagram-referenser, symmetrisk 2x2-layout & 3-apparskedj
     assert(line && line.includes('pointer-events:none'), `CSS ${sel} måste ha pointer-events:none`);
   }
   const gridLine = css.split('\n').find((l) => l.includes('.os .grid') && l.includes('{'));
-  assert(gridLine && gridLine.includes('repeat(2'), 'Jul-OS .grid har symmetrisk 2x2-layout');
+  assert(gridLine && gridLine.includes('repeat(2'), 'Jul-OS .grid har 2-kolumnslayout');
+  assert(css.includes('.os .grid .icon:last-child'), 'Swish-ikonen centreras snyggt under 2x2-förapparna');
 
   const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
   const stage = document.getElementById('stage');
 
-  // Steg 0: Spotify upplåst, Candy/Settings/Swish låsta
+  // Steg 0: Spotify upplåst, Instagram/Candy/Settings/Swish låsta
   let finished = false;
   let os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 0, fromBreach: true });
   let icons = stage.querySelectorAll('.os .icon');
-  assert(icons.length === 4, 'exakt 4 ikoner på Jul-OS (3 för-appar + Swish)');
-  assert([...icons].map((b) => b.querySelector('span')?.textContent).join(',') === 'Spotify,Candy Crush,Inställningar,Swish', 'korrekt appordning');
-  assert(!icons[0].classList.contains('locked') && icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'bara Spotify upplåst vid start');
+  assert(icons.length === 5, 'exakt 5 ikoner på Jul-OS (4 för-appar + Swish)');
+  assert([...icons].map((b) => b.querySelector('span')?.textContent).join(',') === 'Spotify,Instagram,Candy Crush,Inställningar,Swish', 'korrekt appordning');
+  assert(!icons[0].classList.contains('locked') && icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'bara Spotify upplåst vid start');
   await new Promise((r) => setTimeout(r, 380));
-  assert(!icons[3].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås slår igen efter utbrytning');
+  assert(!icons[4].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås slår igen efter utbrytning');
   click(icons[0]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.app'), 'Spotify öppnas från Jul-OS');
   os.destroy();
   stage.innerHTML = '';
 
-  // Steg 1: Candy Crush upplåst efter Spotify
+  // Steg 1: Instagram upplåst efter Spotify
   os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 1 });
   icons = stage.querySelectorAll('.os .icon');
-  assert(!icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'Candy Crush upplåst, Settings & Swish låsta');
+  assert(!icons[1].classList.contains('locked') && icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Instagram upplåst, Candy/Settings/Swish låsta');
   click(icons[1]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert(stage.querySelector('.ig-app'), 'Instagram öppnas från Jul-OS');
+  os.destroy();
+  stage.innerHTML = '';
+
+  // Steg 2: Candy Crush upplåst efter Instagram
+  os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 2 });
+  icons = stage.querySelectorAll('.os .icon');
+  assert(!icons[2].classList.contains('locked') && icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Candy Crush upplåst, Settings & Swish låsta');
+  click(icons[2]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.cc-tile'), 'Candy Crush öppnas från Jul-OS');
   os.destroy();
   stage.innerHTML = '';
 
-  // Steg 2 -> 3: Inställningar -> vinst -> Swish låses upp & öppnas
-  os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 2 });
+  // Steg 3 -> 4: Inställningar -> vinst -> Swish låses upp & öppnas
+  os = mountOS({ audio, stage }, { onFinished: () => { finished = true; }, startIdx: 3 });
   icons = stage.querySelectorAll('.os .icon');
-  assert(!icons[2].classList.contains('locked') && icons[3].classList.contains('locked'), 'Inställningar upplåst och Swish låst');
-  click(icons[2]);
+  assert(!icons[3].classList.contains('locked') && icons[4].classList.contains('locked'), 'Inställningar upplåst och Swish låst');
+  click(icons[3]);
   await new Promise((r) => setTimeout(r, 60));
   const rows = stage.querySelectorAll('.sw-row');
   assert(rows.length === 5, 'Inställningar öppnas från Jul-OS');
@@ -233,13 +236,92 @@ await test('Jul-OS: 0 Instagram-referenser, symmetrisk 2x2-layout & 3-apparskedj
   click(stage.querySelector('.hand-wrap'), 'pointerdown'); pump(2);
   click(rows[3]); pump(2);
   await settle();
-  assert(!icons[3].classList.contains('locked'), 'Swish upplåst efter Inställningar-vinst');
-  assert(icons[3].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås borta efter 3/3 för-appar');
+  assert(!icons[4].classList.contains('locked'), 'Swish upplåst efter Inställningar-vinst');
+  assert(icons[4].querySelector('.padlock')?.classList.contains('off'), 'Swish-hänglås borta efter 4/4 för-appar');
   assert(!finished, 'os inte klar innan Swish klarats');
-  click(icons[3]);
+  click(icons[4]);
   await new Promise((r) => setTimeout(r, 60));
   assert(stage.querySelector('.sw-vault-3d'), 'Swish-kassaskåpet öppnas från Jul-OS');
   os.destroy();
+  stage.innerHTML = '';
+});
+
+// ---------------------------------------------------------------- 2b) Instagram Harry Potter-frågesport
+await test('Instagram: 12 balanserade HP-kort, WebP på disk, Omgång 1 (3/3), Omgång 2 (0 överlapp) & automatisk vidaregång vid miss i Omgång 2', async () => {
+  const igMod = await import(pathToFileURL(path.join(ROOT, 'jul/apps/instagram.js')).href);
+  const { HP_QUIZ_CARDS, buildHpQuizDeck, mount: mountIg } = igMod;
+  assert(HP_QUIZ_CARDS.length === 12, 'exakt 12 Harry Potter-kort');
+  const counts = [0, 0, 0, 0];
+  const seenImgs = new Set();
+  for (const c of HP_QUIZ_CARDS) {
+    assert(c.answer >= 0 && c.answer <= 3, 'giltigt svar 0..3');
+    counts[c.answer]++;
+    assert(!seenImgs.has(c.img), 'unik bild: ' + c.img);
+    seenImgs.add(c.img);
+    assert(fs.existsSync(path.join(ROOT, 'jul/assets', c.img)), 'WebP finns på disk: ' + c.img);
+  }
+  assert(counts.every((n) => n === 3), 'balanserad 3xA, 3xB, 3xC, 3xD (fick ' + counts.join(',') + ')');
+
+  const deck = buildHpQuizDeck(Math.random);
+  assert(deck.length === 12 && new Set(deck.map((c) => c.img)).size === 12, 'buildHpQuizDeck blandar 12 unika kort');
+
+  const fastTimings = { nextMs: 15, wrongMs: 15, retryMs: 15, winMs: 15, pityMs: 25, swipeMs: 10 };
+  const stage = document.getElementById('stage');
+
+  // Fall 1: 3/3 rätt i Omgång 1 -> direkt vinst
+  let wins1 = 0;
+  const ig1 = mountIg({ audio, stage, onAppWin: () => { wins1++; }, timings: fastTimings });
+  stage.appendChild(ig1.el);
+  assert(ig1.el.querySelectorAll('.ig-cell').length === 4, 'exakt 4 klickrutor i 2x2-rutnät');
+  assert(ig1.el.querySelector('.spirit-actor')?.style.pointerEvents === 'none', 'ande har pointer-events: none');
+  for (let q = 0; q < 3; q++) {
+    const ans = ig1.getState().currentCard.answer;
+    click(ig1.el.querySelectorAll('.ig-cell')[ans]);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert(ig1.getState().score === 3 && ig1.getState().attempt === 1 && wins1 === 1, '3/3 rätt i Omgång 1 ger direkt vinst');
+  ig1.destroy();
+  stage.innerHTML = '';
+
+  // Fall 2: Miss i Omgång 1 -> Omgång 2 med 3 nya oanvända frågor (0 överlapp) -> 3/3 rätt -> vinst
+  let wins2 = 0;
+  const ig2 = mountIg({ audio, stage, onAppWin: () => { wins2++; }, timings: fastTimings });
+  stage.appendChild(ig2.el);
+  const round1Imgs = new Set(ig2.getState().roundCards.map((c) => c.img));
+  for (let q = 0; q < 3; q++) {
+    const ans = ig2.getState().currentCard.answer;
+    const pick = q === 0 ? (ans + 1) % 4 : ans; // missa fråga 1
+    click(ig2.el.querySelectorAll('.ig-cell')[pick]);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await new Promise((r) => setTimeout(r, 40));
+  assert(ig2.getState().attempt === 2 && ig2.getState().score === 0 && wins2 === 0, 'miss i Omgång 1 startar Omgång 2 med 0/3');
+  const round2Imgs = ig2.getState().roundCards.map((c) => c.img);
+  assert(round2Imgs.length === 3 && round2Imgs.every((im) => !round1Imgs.has(im)), '0 överlapp mellan Omgång 1 och Omgång 2');
+  for (let q = 0; q < 3; q++) {
+    const ans = ig2.getState().currentCard.answer;
+    click(ig2.el.querySelectorAll('.ig-cell')[ans]);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert(ig2.getState().score === 3 && wins2 === 1, '3/3 rätt i Omgång 2 ger vinst');
+  ig2.destroy();
+  stage.innerHTML = '';
+
+  // Fall 3: Miss även i Omgång 2 -> anden skämtar & drar vidare (onAppWin anropas ändå!)
+  let wins3 = 0;
+  const ig3 = mountIg({ audio, stage, onAppWin: () => { wins3++; }, timings: fastTimings });
+  stage.appendChild(ig3.el);
+  for (let r = 0; r < 2; r++) {
+    for (let q = 0; q < 3; q++) {
+      const ans = ig3.getState().currentCard.answer;
+      const pick = q === 1 ? (ans + 1) % 4 : ans;
+      click(ig3.el.querySelectorAll('.ig-cell')[pick]);
+      await new Promise((res) => setTimeout(res, 200));
+    }
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  assert(ig3.getState().status === 'win' && wins3 === 1, 'miss i Omgång 2 avslutar ändå Instagram rent vidare till Candy Crush');
+  ig3.destroy();
   stage.innerHTML = '';
 });
 
@@ -637,5 +719,5 @@ await test('AR person-träff: computeVideoCoverCrop, hitTestPersonBox, frys/zoom
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);
 if (failed.length || errors.length) process.exit(1);
-console.log('✔ Alla 4 Jul-OS-appar (3 för-appar + Swish) + Pixar-ande + Audio + AR: 0 undantag.');
+console.log('✔ Alla 5 Jul-OS-appar (4 för-appar + Swish) + Pixar-ande + Audio + AR: 0 undantag.');
 process.exit(0);

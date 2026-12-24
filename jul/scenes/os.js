@@ -1,11 +1,12 @@
-/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 3 för-apparna (Spotify -> Candy Crush -> Inställningar) + Swish samt utbrytning ur Swish in i Spotify. */
+/** Scen 5 — Jul-OS hemskärm. Kopplar ihop de 4 för-apparna (Spotify -> Instagram -> Candy Crush -> Inställningar) + Swish samt utbrytning ur Swish in i Spotify. */
 import { el, assetUrl } from '../util.js';
 import { createSpiritActor } from '../spirit.js';
 
-const ICON_FILE = { spotify: 'icon-spotify.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
+const ICON_FILE = { spotify: 'icon-spotify.webp', instagram: 'icon-instagram.webp', candycrush: 'icon-candy.webp', settings: 'icon-settings.webp', swish: 'icon-swish.webp' };
 const ICONS = Object.fromEntries(Object.entries(ICON_FILE).map(([k, f]) => [k, `<img class="app-ico" src="${assetUrl(f)}" alt="" draggable="false">`]));
 const APPS = [
   ['spotify', 'Spotify', 'Hihi! Jag stal din spellista — kolla Spotify! 🎵'],
+  ['instagram', 'Instagram', 'Dags för Harry Potter-quiz på Instagram! ⚡'],
   ['candycrush', 'Candy Crush', 'Jag gömmer mig bakom godis! 🍬'],
   ['settings', 'Inställningar', 'Jag fixar dina inställningar… 😈'],
   ['swish', 'Swish', 'Sista chansen — Swish-kassaskåpet! 💚'],
@@ -35,6 +36,14 @@ export function mountOS(ctx, { onFinished, startIdx = 0, fromBreach = false }) {
   let alive = true;
 
   function refresh() {
+    const totalPre = APPS.length - 1;
+    const donePre = Math.min(totalPre, state.done.size);
+    const banner = root.querySelector('.os-banner');
+    if (banner && !breachActor) {
+      banner.textContent = donePre >= totalPre
+        ? `🔓 ${donePre}/${totalPre} appar klara — Swish upplåst!`
+        : `🔔 Swish-anden är lös! (${donePre}/${totalPre} klara)`;
+    }
     btns.forEach((b, i) => {
       b.classList.toggle('locked', i > state.idx);
       b.querySelector('.padlock')?.classList.toggle('off', state.idx >= APPS.length - 1);

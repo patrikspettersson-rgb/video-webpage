@@ -80,6 +80,10 @@ const IMAGES = [
   IMG('swish-vault.png', 'swish-vault.webp', 900, 85),
   ...['spotify', 'instagram', 'candy', 'settings', 'swish'].map((n) =>
     IMG(`icon-${n}.png`, `icon-${n}.webp`, 384, 88, { lossless: false, alphaQuality: 100 })),
+  ...Array.from({ length: 12 }, (_, idx) => {
+    const n = String(idx + 1).padStart(2, '0');
+    return IMG(`hp-quiz-${n}.jpg`, `hp-quiz-${n}.webp`, 900, 84);
+  }),
 ];
 const AUDIO = ['xmas-calm.mp3', 'xmas-chase.mp3'];
 
@@ -89,10 +93,10 @@ async function prepareAssets() {
   const out = path.join(JUL, 'assets');
   const byName = new Map(listFolder(ASSETS_FOLDER).map((f) => [f.name || f.Name, f.id || f.ID]));
   const FORCE = process.argv.includes('--force-assets');
-  const todo = IMAGES.filter((i) => FORCE || i.extra?.refresh || !fs.existsSync(path.join(out, i.dest)));
-  const audioTodo = AUDIO; // alltid färska 3-minutersspår från Drive
+  const todo = IMAGES.filter((i) => FORCE || !fs.existsSync(path.join(out, i.dest)));
+  const audioTodo = AUDIO.filter((n) => FORCE || !fs.existsSync(path.join(out, n)));
   const needed = new Map();
-  for (const i of todo) needed.set(i.src, FORCE || !!i.extra?.refresh);
+  for (const i of todo) needed.set(i.src, FORCE);
   for (const n of audioTodo) needed.set(n, true);
   for (const [n, overwrite] of needed.entries()) {
     const dest = path.join(raw, n);
