@@ -674,6 +674,88 @@ await test('AR person-träff: computeVideoCoverCrop, hitTestPersonBox, frys/zoom
 });
 
 
+// ---------------------------------------------------------------- 8) ORDER #022: Fritt Spelläge (freePlay: true) + Swish Jakt + ← Jul-OS + Spela igen
+await test('ORDER #022: Fritt Spelläge i Jul-OS (5 upplåsta spel inkl. Swish Jakt), ← Jul-OS-tillbakagång & Spela igen', async () => {
+  const mainJs = fs.readFileSync(path.join(ROOT, 'jul/main.js'), 'utf8');
+  assert(mainJs.includes('sceneOS({ freePlay: true })'), 'Spela igen i jul/main.js öppnar sceneOS({ freePlay: true })');
+
+  const { mountOS } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/os.js')).href);
+  const { mountAR } = await import(pathToFileURL(path.join(ROOT, 'jul/scenes/ar.js')).href);
+  const { SensorController } = await import(pathToFileURL(path.join(ROOT, 'ar-test/sensors.js')).href);
+  const stage = document.getElementById('stage');
+
+  let finished = 0;
+  let restartedStory = 0;
+  let startedAR = 0;
+  const os = mountOS({ audio, stage }, {
+    freePlay: true,
+    onFinished: () => { finished++; },
+    onRestartStory: () => { restartedStory++; },
+    onStartAR: () => { startedAR++; },
+  });
+
+  const icons = [...stage.querySelectorAll('.os .icon')];
+  assert(icons.length === 5, 'exakt 5 ikoner i Fritt Spelläge (fick ' + icons.length + ')');
+  assert(icons.map((b) => b.querySelector('span')?.textContent).join(',') === 'Swish Jakt,Spotify,Instagram,Candy Crush,Swish', 'korrekt 5-spelsordning');
+  assert(icons.every((b) => !b.classList.contains('locked') && !b.classList.contains('padlocked')), 'alla 5 spel är upplåsta utan .locked');
+  assert(stage.querySelectorAll('.os .padlock').length === 0, 'inga hänglås i Fritt Spelläge');
+  assert(stage.querySelectorAll('.os .badge').length === 0, 'inga röda notisbrickor i Fritt Spelläge');
+  assert(icons[0].querySelector('img')?.src.includes('swish-spirit-idle.webp'), 'Swish Jakt återanvänder swish-spirit-idle.webp');
+  assert(stage.querySelector('.os-banner')?.textContent.includes('Alla spel upplåsta'), 'tydlig rubrik om att alla spel är upplåsta');
+
+  // Öppna Candy Crush i freePlay -> verifiera ← Jul-OS -> gå tillbaka rent
+  click(icons[3]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert(stage.querySelector('.cc-tile'), 'Candy Crush öppnas i Fritt Spelläge');
+  const backBtn = stage.querySelector('.app-back-btn');
+  assert(backBtn && backBtn.textContent.includes('Jul-OS'), '← Jul-OS-knapp visas i Fritt Spelläge');
+  click(backBtn);
+  pump(2);
+  assert(!stage.querySelector('.cc-tile'), 'Candy Crush stängs rent vid ← Jul-OS');
+  assert(stage.querySelectorAll('.os .icon:not(.locked)').length === 5, 'alla 5 spel fortsatt öppna efter ← Jul-OS');
+
+  // Öppna Swish direkt (utan att ha spelat de andra) -> verifiera ← Jul-OS
+  click(icons[4]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert(stage.querySelector('.sw-vault-3d'), 'Swish-kassaskåpet kan öppnas direkt i Fritt Spelläge');
+  click(stage.querySelector('.app-back-btn'));
+  pump(2);
+  assert(!stage.querySelector('.sw-vault-3d'), 'Swish stängs rent vid ← Jul-OS');
+
+  // Klick på Swish Jakt + Börja om sagan
+  click(icons[0]);
+  assert(startedAR === 1, 'Swish Jakt triggar onStartAR');
+  click(stage.querySelector('.os-story-btn'));
+  assert(restartedStory === 1, '🚪 Börja om sagan triggar onRestartStory');
+  assert(finished === 0, 'onFinished har inte triggats i förtid');
+
+  os.destroy();
+  stage.innerHTML = '';
+
+  // AR i freePlay: ← Jul-OS stänger rent via onBack
+  const videoEl = document.createElement('video');
+  const sensors = new SensorController({ videoEl, panTargetEl: stage });
+  let arBack = 0;
+  const ar = mountAR({ audio, stage }, {
+    sensors,
+    videoEl,
+    arStart: Promise.resolve(),
+    freePlay: true,
+    done: () => {},
+    onBack: () => { arBack++; },
+  });
+  await Promise.resolve();
+  pump(2, 16);
+  const arBackBtn = stage.querySelector('.ar-back-btn');
+  assert(arBackBtn !== null, '← Jul-OS-knapp visas i AR vid freePlay: true');
+  click(arBackBtn);
+  assert(arBack === 1, '← Jul-OS i AR anropar onBack rent');
+  ar.destroy();
+  sensors.destroy();
+  stage.innerHTML = '';
+});
+
+
 // ---------------------------------------------------------------- slutrapport
 const failed = results.filter(([, ok]) => !ok);
 console.log(`\n${results.length - failed.length}/${results.length} tester OK, ${errors.length} undantag.`);

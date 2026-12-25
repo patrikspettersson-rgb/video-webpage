@@ -189,13 +189,37 @@ function createFaceDetector(onStatus) {
   return det;
 }
 
-export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
-  const root = el('div', 'scene ar-scene');
+export function mountAR(ctx, { sensors, videoEl, arStart, done, freePlay = false, onBack } = {}) {
+  const root = el('div', 'scene ar-scene' + (freePlay ? ' is-freeplay' : ''));
   const cv = fullCanvas(root);
   const hud = el('div', 'hud', '<span class="hc">Träff 0/5</span>');
   const stealthBadge = el('div', 'ar-stealth-badge emerald', '🤫 Smyger bra — anden lugnar sig');
   const hint = el('div', 'sub ar-hint', 'Tryck direkt på anden för att skjuta en glöggpil! 🍷');
   root.append(hud, stealthBadge, hint);
+  if (freePlay) {
+    const backBtn = el('button', 'ar-back-btn', '← Jul-OS');
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ended) return;
+      ctx.audio.sfx('tap');
+      ended = true;
+      clearPersonFreeze();
+      clearTimeout(bubbleTimer);
+      bubble?.remove();
+      bubble = null;
+      beamHandle?.stop?.();
+      ctx.audio.stopCaptureBeam?.();
+      if (typeof window !== 'undefined') window.removeEventListener('deviceorientation', onRawBeta, true);
+      sensors.stopForAct2?.();
+      videoEl.classList.remove('active');
+      cancelAnimationFrame(raf);
+      spirit.destroy();
+      if (onBack) onBack();
+      else done?.();
+    });
+    root.appendChild(backBtn);
+  }
 
   const loc = typeof window !== 'undefined' ? window.location : globalThis.location;
   const debugMode = new URLSearchParams(loc?.search || '').get('debug') === '1';
@@ -1105,6 +1129,7 @@ export function mountAR(ctx, { sensors, videoEl, arStart, done }) {
       beamHandle?.stop?.();
       ctx.audio.stopCaptureBeam?.();
       if (typeof window !== 'undefined') window.removeEventListener('deviceorientation', onRawBeta, true);
+      if (freePlay) sensors.stopForAct2?.();
       cancelAnimationFrame(raf);
       spirit.destroy();
       cv.destroy();

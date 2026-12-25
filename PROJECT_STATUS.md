@@ -4,14 +4,14 @@
 
 ## Nuläge
 
-- **Senast uppdaterad:** 2026-12-24 13:12 CET
+- **Senast uppdaterad:** 2026-12-25 14:15 CET
 - **Repo & branch:** `patrikspettersson-rgb/video-webpage` (`main`)
 - **Senaste commit:** `6e489d8` — ORDER #020: Ny Instagram-app (Harry Potter-frågesport) & 4-apparskedja i Jul-OS
 - **Fas 0-release (AR/2D-prototyp):** `fee2ec4`
 - **Aktuell fas (SPEC.md):** **Fas 1d (Spökkameran i Akt 1 + Kluriga mini-uppdrag per app i Akt 2):** Implementerad i `ar-test/` + `ar-test/apps/`, lokalt verifierad i 2D-soffläge genom hela flödet (0 konsolfel, 0 404:or) och pushad till GitHub Pages.
 - **Live mobiltest-URL:** https://patrikspettersson-rgb.github.io/video-webpage/ar-test/
 - **Drive-mapp (`Julkort_Swish`):** `1dnbwuOzJyEDHtR3YtzFdVi4sYbtWxSCF`
-- **Senaste hanterade order:** ORDER #021 (Ta bort Inställningar, tajt 3-apparskedja Spotify → Instagram → Candy Crush → Swish & 3 nya mottagare Rasmus, Hannes, Alvin med 1 lykta & snurrande julhälsningar på 8 språk)
+- **Senaste hanterade order:** ORDER #022 ("Spela igen" öppnar fritt Jul-OS där alla 5 spel inkl. Swish Jakt (AR) kan väljas fritt med ← Jul-OS-tillbakagång)
 
 ## Fas-checklista (enligt SPEC.md)
 

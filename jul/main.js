@@ -481,15 +481,49 @@ function sceneGift() {
 }
 
 // ---------------------------------------------------------------- Scen 4/5
-function sceneAR(arStart) {
+function sceneAR(arStart, opts = {}) {
+  const freePlay = Boolean(opts.freePlay);
   const prev = current;
-  const ar = mountAR({ audio, stage }, { sensors, videoEl, arStart, done: () => sceneOS({ fromBreach: true }) });
+  const ar = mountAR(
+    { audio, stage },
+    {
+      sensors,
+      videoEl,
+      arStart,
+      freePlay,
+      done: () => {
+        audio.setMode('calm');
+        sceneOS(freePlay ? { freePlay: true } : { fromBreach: true });
+      },
+      onBack: () => {
+        audio.setMode('calm');
+        sceneOS({ freePlay: true });
+      },
+    }
+  );
   current = { destroy() { ar.destroy(); } };
   prev?.destroy?.();
 }
 
 function sceneOS(opts = {}) {
-  const os = mountOS({ audio, stage }, { onFinished: sceneFinal, fromBreach: Boolean(opts.fromBreach) });
+  const os = mountOS(
+    { audio, stage },
+    {
+      onFinished: sceneFinal,
+      fromBreach: Boolean(opts.fromBreach),
+      freePlay: Boolean(opts.freePlay),
+      onRestartStory: () => {
+        audio.setMode('calm');
+        audio.fullVolume();
+        sceneDoor();
+      },
+      onStartAR: () => {
+        const arStart = sensors.startAR();
+        audio.setMode('chase');
+        sceneAR(arStart, { freePlay: true });
+      },
+    }
+  );
   show(os);
 }
 
@@ -517,7 +551,11 @@ function sceneFinal() {
     raf = requestAnimationFrame(loop);
   };
   raf = requestAnimationFrame(loop);
-  root.querySelector('.again').addEventListener('click', () => { audio.setMode('calm'); sceneForest(); });
+  root.querySelector('.again').addEventListener('click', () => {
+    audio.setMode('calm');
+    audio.fullVolume();
+    sceneOS({ freePlay: true });
+  });
   show({ destroy() { alive = false; cancelAnimationFrame(raf); root.remove(); } });
 }
 
